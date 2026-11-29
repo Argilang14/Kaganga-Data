@@ -1,3 +1,4 @@
+import { assertClassGradeOverviewAccess } from '$lib/server/academic-assessment-access';
 import db from '$lib/server/db';
 import {
 	tableEkstrakurikuler,
@@ -8,7 +9,7 @@ import { writeAoaToBuffer } from '$lib/utils/excel.js';
 import { asc, eq, inArray } from 'drizzle-orm';
 import { cookieNames } from '$lib/utils';
 
-export async function GET({ cookies }) {
+export async function GET({ cookies, locals }) {
 	const kelasIdCookie = cookies.get(cookieNames.ACTIVE_KELAS_ID) || null;
 	const kelasId = kelasIdCookie ? Number(kelasIdCookie) : null;
 	if (!kelasId || !Number.isFinite(kelasId)) {
@@ -16,6 +17,8 @@ export async function GET({ cookies }) {
 			status: 400
 		});
 	}
+
+	await assertClassGradeOverviewAccess(locals, kelasId);
 
 	const ekstraRows = await db.query.tableEkstrakurikuler.findMany({
 		where: eq(tableEkstrakurikuler.kelasId, kelasId),

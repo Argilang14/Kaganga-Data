@@ -147,6 +147,120 @@ try {
 		},
 		combined: { ...base, roles: ['user', 'wali_asuh'], pegawaiId: employee }
 	};
+	const academic = await vite.ssrLoadModule('/src/lib/server/academic-assessment-access.ts');
+	const assignments = await vite.ssrLoadModule('/src/lib/server/mapel-access.ts');
+	const subjects = await vite.ssrLoadModule(
+		'/src/routes/(mata-pelajaran)/intrakurikuler/+page.server.ts'
+	);
+	const tp = await vite.ssrLoadModule('/src/routes/(mata-pelajaran)/intrakurikuler/[id]/tp-rl/+page.server.ts');
+	const teacher = {
+		...users.teacher,
+		id: await insert('auth_user', {
+			username: 'qa-mapel-' + tag, username_normalized: 'qa-mapel-' + tag,
+			password_hash: 'fixture', password_salt: 'fixture', type: 'user',
+			sekolah_id: school, kelas_id: ownClass
+		})
+	};
+	const mixed = { ...base, id: teacher.id };
+	const classSubject = (classId, nama) => insert('mata_pelajaran', {
+		kelas_id: classId, nama, jenis: 'wajib'
+	});
+	const geography = await classSubject(ownClass, 'Geografi QA');
+	const mathOwn = await classSubject(ownClass, 'Matematika QA');
+	const geographyOther = await classSubject(otherClass, 'Geografi QA');
+	const mathOther = await classSubject(otherClass, 'Matematika QA');
+	for (const classId of [ownClass, otherClass])
+		await insert('auth_user_kelas', { auth_user_id: teacher.id, kelas_id: classId });
+	for (const subjectId of [geography, mathOther])
+		await insert('auth_user_mata_pelajaran', { auth_user_id: teacher.id, mata_pelajaran_id: subjectId });
+
+	const userLocals = (user) => ({ user, sekolah: { id: school } });
+	const forbidden = (cause) => cause.status === 403;
+	assert.deepEqual([...(await assignments.getAksesMapelUser(teacher, ownClass)).ids], [geography]);
+	assert.deepEqual([...(await assignments.getAksesMapelUser(teacher, otherClass)).ids], [mathOther]);
+	await academic.assertAcademicSubjectAccess(userLocals(teacher), geography);
+	await academic.assertAcademicAssessmentAccess(userLocals(teacher), pupils[0], ownClass, geography);
+	await assert.rejects(() => academic.assertAcademicSubjectAccess(userLocals(teacher), mathOwn), forbidden);
+	await assert.rejects(() => academic.assertAcademicSubjectAccess(userLocals(teacher), geographyOther), forbidden);
+	await assert.rejects(() => academic.assertAcademicAssessmentAccess(userLocals(teacher), pupils[0], ownClass, mathOwn), forbidden);
+	await academic.assertAcademicSubjectAccess(userLocals(mixed), mathOwn);
+	await academic.assertAcademicSubjectAccess(userLocals(mixed), mathOther);
+	await assert.rejects(() => academic.assertAcademicSubjectAccess(userLocals(mixed), geographyOther), forbidden);
+	await assert.rejects(() => academic.assertClassGradeOverviewAccess(userLocals(mixed), otherClass), forbidden);
+	await assert.rejects(() => academic.assertClassGradeOverviewAccess(userLocals(teacher), ownClass), forbidden);
+
+	const inactive = await one('SELECT * FROM semester WHERE is_aktif=0 LIMIT 1');
+	assert.ok(inactive);
+	const inactiveClass = await insert('kelas', {
+		...seedClass, nama: 'QA semester lama ' + tag, tahun_ajaran_id: inactive.tahun_ajaran_id,
+		semester_id: inactive.id, wali_kelas_id: employee
+	});
+	const geographyOld = await classSubject(inactiveClass, 'Geografi QA');
+	await assert.rejects(() => academic.assertAcademicSubjectAccess(userLocals(mixed), geographyOld), forbidden);
+	const report = await vite.ssrLoadModule('/src/routes/cetak/rapor/preview-data.ts');
+	for (const [account, student] of [[teacher, pupils[0]], [mixed, pupils[22]]]) {
+		const url = new URL('http://localhost/cetak/rapor.json?murid_id=' + student);
+		await assert.rejects(
+			() => report.getRaporPreviewPayload({ locals: userLocals(account), url }),
+			forbidden
+		);
+	}
+	const exportSubjects = await vite.ssrLoadModule('/src/routes/(mata-pelajaran)/intrakurikuler/export_mapel/+server.ts');
+	await assert.rejects(
+		() => exportSubjects.GET({ locals: userLocals(teacher), cookies: { get: () => String(ownClass) } }),
+		forbidden
+	);
+	pass('Pasangan mapel, kelas, semester, dan tugas wali kelas');
+
+	const post = (user, fields, id) => {
+		const form = new FormData();
+		for (const [key, value] of Object.entries(fields)) form.set(key, String(value));
+		return {
+			locals: userLocals(user), params: { id: String(id) },
+			request: new Request('http://localhost/intrakurikuler', { method: 'POST', body: form })
+		};
+	};
+	const objective = await insert('tujuan_pembelajaran', {
+		mata_pelajaran_id: mathOwn, lingkup_materi: 'QA lama', deskripsi: 'QA lama'
+	});
+	await assert.rejects(() => tp.actions.save(post(teacher, {}, mathOwn)), forbidden);
+	const deniedDelete = await tp.actions.delete(post(teacher, { ids: objective }, geography));
+	assert.equal(deniedDelete.status, 400);
+	assert.ok(await one('SELECT id FROM tujuan_pembelajaran WHERE id=?', [objective]));
+	const saved = await tp.actions.save(post(teacher, {
+		mode: 'create', lingkupMateri: 'QA wilayah', 'entries.0.deskripsi': 'QA peta'
+	}, geography));
+	assert.ok(saved.message, JSON.stringify(saved));
+	pass('Guru mapel dapat mengisi LM dan TP pada penugasannya');
+
+	const catalog = await vite.ssrLoadModule('/src/lib/server/db/ensure-jadwal-kurikulum.ts');
+	await catalog.ensureJadwalKurikulumSchema();
+	const newMaster = (code, nama, jenjang) => insert('jadwal_mata_pelajaran', {
+		sekolah_id: school, kode: code + tag, nama, jenjang, kategori: 'akademik', aktif: 1
+	});
+	const master = await newMaster('QA-GEO-', 'Geografi QA', 'semua');
+	const unavailable = await newMaster('QA-KELUAR-', 'QA di luar jenjang', 'sma');
+	const curriculum = await vite.ssrLoadModule('/src/lib/server/mapel-kurikulum.ts');
+	const identitySchema = await vite.ssrLoadModule('/src/lib/server/db/ensure-education-units.ts');
+	await identitySchema.ensureEducationUnitsSchema();
+	await client.execute({
+		sql: 'UPDATE sekolah SET jenjang_pendidikan=?,jenjang_variant=NULL WHERE id=?',
+		args: ['smp', school]
+	});
+	const level = await curriculum.prepareCurriculumCatalog(school, ownClass);
+	assert.ok(level.includes('smp'));
+	const deniedPull = await subjects.actions.tarik_mapel(post(teacher, { kelasId: ownClass, masterId: master }));
+	assert.equal(deniedPull.status, 403);
+	const outsidePull = await subjects.actions.tarik_mapel(post(mixed, { kelasId: otherClass, masterId: master }));
+	assert.equal(outsidePull.status, 403);
+	const wrongLevel = await subjects.actions.tarik_mapel(post(mixed, { kelasId: ownClass, masterId: unavailable }));
+	assert.equal(wrongLevel.status, 409);
+	const link = await subjects.actions.tarik_mapel(post(mixed, { kelasId: ownClass, masterId: master }));
+	assert.ok(link.message);
+	assert.equal((await one('SELECT mata_pelajaran_id FROM mapel_kurikulum_link WHERE jadwal_mapel_id=?', [master])).mata_pelajaran_id, geography);
+	assert.equal((await subjects.actions.tarik_mapel(post(mixed, { kelasId: ownClass, masterId: master }))).status, 409);
+	pass('Tarik mapel sesuai jenjang dan tautkan ID lama tanpa duplikasi');
+
 	const event = (user, kelasId, fields = {}, method = 'POST') => {
 		const form = new FormData();
 		for (const [key, value] of Object.entries(fields)) form.set(key, String(value));
@@ -160,6 +274,40 @@ try {
 			request: new Request(url, { method, body: method === 'POST' ? form : undefined })
 		};
 	};
+	for (const kind of ['formatif', 'sumatif']) {
+		const grades = await vite.ssrLoadModule('/src/routes/(input-nilai)/asesmen-' + kind + '/+page.server.ts');
+		const gradeEvent = (user, classId, subjectId) => {
+			const request = event(user, classId, {}, 'GET');
+			request.parent = async () => ({ kelasAktif: { id: classId }, user });
+			if (subjectId) request.url.searchParams.set('mapel_id', String(subjectId));
+			return request;
+		};
+		const own = await grades.load(gradeEvent(teacher, ownClass, mathOwn));
+		assert.deepEqual(own.mapelList.map((mapel) => mapel.value), [String(geography)]);
+		assert.equal(own.selectedMapel.id, geography);
+		const other = await grades.load(gradeEvent(teacher, otherClass, geographyOther));
+		assert.deepEqual(other.mapelList.map((mapel) => mapel.value), [String(mathOther)]);
+		assert.equal(other.selectedMapel.id, mathOther);
+		const homeroom = await grades.load(gradeEvent(mixed, ownClass, mathOwn));
+		assert.ok(homeroom.mapelList.some((mapel) => mapel.value === String(mathOwn)));
+		assert.equal(homeroom.selectedMapel.id, mathOwn);
+	}
+	pass('Daftar nilai formatif dan sumatif hanya memuat mapel sesuai penugasan');
+
+	const { canAccessMenu } = await vite.ssrLoadModule('/src/lib/role-menu-access.ts');
+	for (const [slug, group] of [
+		['kokurikuler', '(mata-pelajaran)'], ['asesmen-kokurikuler', '(input-nilai)'],
+		['ekstrakurikuler', '(mata-pelajaran)'], ['nilai-ekstrakurikuler', '(input-nilai)']
+	]) {
+		assert.equal(canAccessMenu(mixed, '/' + slug), true);
+		assert.equal(canAccessMenu(teacher, '/' + slug), false);
+		const page = await vite.ssrLoadModule('/src/routes/' + group + '/' + slug + '/+page.server.ts');
+		await page.load(event(mixed, ownClass, {}, 'GET'));
+		await assert.rejects(() => page.load(event(mixed, otherClass, {}, 'GET')), forbidden);
+	}
+	assert.equal(canAccessMenu(mixed, '/asesmen-keasramaan'), false);
+	pass('Kokurikuler dan ekstrakurikuler dibatasi ke kelas binaan');
+
 	const save = (user, kelasId, muridId) =>
 		module.actions.simpan(
 			event(user, kelasId, {

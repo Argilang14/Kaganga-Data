@@ -58,7 +58,8 @@ export async function accessibleClassIds(
 					if (
 						await canAccessExportClass(user, sekolahId, row.id, {
 							schoolWide: false,
-							includeGuardians: scope !== 'academic'
+							includeGuardians: scope !== 'academic',
+							includeLegacyTeaching: scope === 'academic'
 						})
 					)
 						ids.push(row.id);

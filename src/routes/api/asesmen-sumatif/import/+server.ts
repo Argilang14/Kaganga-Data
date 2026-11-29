@@ -1,3 +1,4 @@
+import { canManageClassAcademics } from '$lib/server/academic-assessment-access';
 import type { RequestHandler } from '@sveltejs/kit';
 import db from '$lib/server/db';
 import { schoolWideAcademic } from '$lib/user-role';
@@ -5,7 +6,7 @@ import { activeMuridFilter } from '$lib/server/murid-query';
 import { resolveSekolahAcademicContext } from '$lib/server/db/academic';
 import { calculateSumatifRts } from '$lib/sumatif-rts';
 import { canAccessExportClass } from '$lib/server/class-export-access';
-import { getAksesMapelUser, needsMapelFilter } from '$lib/server/mapel-access';
+import { getAksesMapelUser } from '$lib/server/mapel-access';
 import { canAccessMenu } from '$lib/role-menu-access';
 import { parseImportedScore } from '$lib/score-import';
 import {
@@ -175,7 +176,8 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 	if (
 		!(await canAccessExportClass(locals.user, sekolahId, kelasId, {
 			schoolWide: schoolWideAcademic(locals.user),
-			includeGuardians: false
+			includeGuardians: false,
+			includeLegacyTeaching: true
 		}))
 	) {
 		return new Response(JSON.stringify({ error: 'Kelas di luar penugasan akun.' }), {
@@ -334,12 +336,12 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		);
 	}
 	let allowedMapelIds: Set<number> | null = null;
-	if (needsMapelFilter(locals.user, kelasId) && locals.user) {
+	if (locals.user && !(await canManageClassAcademics(locals.user, sekolahId, kelasId))) {
 		const access = await getAksesMapelUser(locals.user, kelasId);
 		allowedMapelIds = new Set(
 			kelasMapels
 				.filter(
-					(subject) => access.ids.has(subject.id) || access.names.has(normalizeText(subject.nama))
+					(subject) => access.ids.has(subject.id)
 				)
 				.map((subject) => subject.id)
 		);

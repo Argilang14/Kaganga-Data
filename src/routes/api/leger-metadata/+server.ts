@@ -1,10 +1,7 @@
+import { assertClassGradeOverviewAccess } from '$lib/server/academic-assessment-access';
 import type { RequestHandler } from '@sveltejs/kit';
 import db from '$lib/server/db';
 import { error } from '@sveltejs/kit';
-import { canAccessExportClass } from '$lib/server/class-export-access';
-import { isHomeroomTeacher } from '$lib/homeroom-access';
-import { schoolWideAcademic } from '$lib/user-role';
-import { getLegacyWaliKelasIds } from '$lib/server/legacy-wali-kelas';
 import { getMartikulasiResults } from '$lib/server/martikulasi-levels';
 import { activeMuridFilter } from '$lib/server/murid-query';
 import {
@@ -41,13 +38,7 @@ export const GET: RequestHandler = async ({ url, locals }) => {
 	if (!sekolahId || !locals.user) error(401, 'Sesi sekolah tidak ditemukan.');
 	if (!Number.isSafeInteger(kelasId) || kelasId <= 0)
 		error(400, 'Pilih kelas untuk mengunduh leger.');
-	if (
-		!(await canAccessExportClass(locals.user, sekolahId, kelasId, { includeGuardians: false })) ||
-		(isHomeroomTeacher(locals.user) &&
-			!schoolWideAcademic(locals.user) &&
-			!(await getLegacyWaliKelasIds(locals.user, sekolahId)).includes(kelasId))
-	)
-		error(403, 'Kelas berada di luar penugasan Anda.');
+	await assertClassGradeOverviewAccess(locals, kelasId);
 	let waliKelas = null;
 	let kelasNama: string | null = null;
 

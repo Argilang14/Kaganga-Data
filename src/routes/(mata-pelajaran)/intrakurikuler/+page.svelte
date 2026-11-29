@@ -2,6 +2,7 @@
 	/* eslint-disable svelte/no-navigation-without-resolve -- many navigation links built from data */
 	import { page } from '$app/state';
 	import { invalidate } from '$app/navigation';
+	import type { ActionData, PageData } from './$types';
 	import { enhance } from '$app/forms';
 	import Icon from '$lib/components/icon.svelte';
 	import { flip } from 'svelte/animate';
@@ -21,16 +22,13 @@
 	import IntrakurikulerModals from '$lib/components/intrakurikuler/modals.svelte';
 	import { touchDragSource, dropTarget } from '$lib/touch-drag.svelte';
 
-	type MapelWithIndicator = MataPelajaran & {
+	type MapelWithIndicator = Omit<MataPelajaran, 'tujuanPembelajaran'> & {
 		tpCount: number;
 		editTpMapelId?: number;
 		keteranganDapodik?: string | null;
 		dapodikIndukPembelajaranId?: string | null;
 	};
-	let {
-		data
-	}: { data: { mapel: { daftarMapel: MapelWithIndicator[] }; adaDataDapodik?: boolean } } =
-		$props();
+	let { data, form }: { data: PageData; form: ActionData } = $props();
 
 	const emptyStateMessage = 'Belum ada data mata pelajaran';
 	const agamaMapelNameSet = new Set<string>(agamaMapelNames);
@@ -43,21 +41,9 @@
 	});
 
 	const hasKelasAktif = $derived.by(() => !!page.data.kelasAktif);
-	// server-provided small permission flag: if false, UI for managing
-	// mata pelajaran should be disabled for this client (role 'user').
-	const canManageMapel = $derived.by(() => {
-		const u = page.data.user as { canManageMapel?: boolean } | null | undefined;
-		// default to true for backwards compatibility
-		return u?.canManageMapel ?? true;
-	});
-	const canEditUrutan = $derived.by(() => {
-		const u = page.data.user as { canEditUrutan?: boolean } | null | undefined;
-		return u?.canEditUrutan ?? false;
-	});
-	const canAddImportMapel = $derived.by(() => {
-		const u = page.data.user as { canAddImportMapel?: boolean } | null | undefined;
-		return u?.canAddImportMapel ?? false;
-	});
+	const canManageMapel = $derived(data.canManage);
+	const canEditUrutan = $derived(data.canManage);
+	const canAddImportMapel = $derived(data.canManage);
 
 	// Dapatkan jenjang varian dari sekolah (misalnya 'SMK')
 	const jenjangVariant = $derived.by(() => {
@@ -304,6 +290,40 @@
 					Batal
 				</button>
 			</form>
+		{/if}
+
+		{#if data.canManage && data.kelasId}
+			<details class="collapse collapse-arrow bg-base-200 order-2 sm:order-1">
+				<summary class="collapse-title">Tarik mapel dari Kurikulum</summary>
+				<div class="collapse-content">
+					{#if data.curriculumMessage}
+						<p>{data.curriculumMessage}</p>
+					{:else}
+						<form method="POST" action="?/tarik_mapel" use:enhance class="flex flex-wrap gap-2">
+							<input type="hidden" name="kelasId" value={data.kelasId} />
+							<select class="select" name="masterId" aria-label="Mapel dari Kurikulum" required>
+								<option value="">Pilih mata pelajaran</option>
+								{#each data.curriculumOptions as option (option.id)}
+									<option value={option.id} disabled={option.needsReview}>
+										{option.kode} · {option.nama}{option.needsReview ? ' (periksa mapel lama)' : option.existingId ? ' (tautkan mapel lama)' : ''}
+									</option>
+								{/each}
+							</select>
+							<button class="btn btn-primary" disabled={!data.curriculumOptions.some((option) => !option.needsReview)}>
+								Tarik mapel
+							</button>
+						</form>
+						{#if !data.curriculumOptions.length}
+							<p class="mt-2 text-sm">Tidak ada mapel Kurikulum yang tersedia untuk ditarik.</p>
+						{/if}
+					{/if}
+					{#if form && 'fail' in form && form.fail}
+						<p class="mt-2 text-error" role="alert">{form.fail}</p>
+					{:else if form && 'message' in form && form.message}
+						<p class="mt-2 text-success" role="status">{form.message}</p>
+					{/if}
+				</div>
+			</details>
 		{/if}
 
 		<div class="order-1 max-sm:w-full sm:order-2 sm:ml-auto">

@@ -4,6 +4,7 @@
 	import { resolve } from '$app/paths';
 	import FormEnhance from '$lib/components/form-enhance.svelte';
 	import Icon from '$lib/components/icon.svelte';
+	import { canManageStudentArchive } from '$lib/murid-permissions';
 	import type { loadStudentRegistry } from '$lib/server/student-registry';
 	import './student-workspace.css';
 
@@ -53,7 +54,9 @@
 			class="flex shrink-0 items-start justify-between gap-3 border-b border-base-300 p-4 sm:px-6"
 		>
 			<div>
-				<h3 id="student-placement-title" class="text-lg font-bold">Ambil dari Murid Pasif</h3>
+				<h3 id="student-placement-title" class="text-lg font-bold">
+					{registry.view === 'kelas' ? 'Ambil dari Murid Pasif' : 'Pilih murid untuk asrama'}
+				</h3>
 				<p class="mt-1 text-sm text-base-content/60">
 					Tempatkan murid ke {targetLabel} yang Anda kelola.
 				</p>
@@ -160,7 +163,9 @@
 							? 'kelas pada semester aktif'
 							: 'asrama'} dapat dipilih. Menunggu pindah kelas memakai semester yang sama; menunggu naik
 						kelas memakai semester berbeda. Murid pindah, keluar, atau lulus perlu diaktifkan kembali
-						melalui Semua Murid, tab Status & alumni.
+						{#if canManageStudentArchive(page.data.user)}melalui
+							<a class="link" href={resolve('/murid/semua?view=arsip')}>arsip murid</a>.
+						{:else}oleh pengelola arsip murid.{/if}
 					</p>
 					{#if registry.candidates.length === 200}<p class="mt-2 text-xs text-base-content/60">
 							Menampilkan 200 hasil pertama. Persempit pencarian untuk menemukan murid lainnya.

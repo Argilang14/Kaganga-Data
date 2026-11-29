@@ -1,4 +1,6 @@
 import { canAttendance } from '$lib/attendance-access';
+import { canManageStudentArchive } from '$lib/murid-permissions';
+import { loadPassiveStudentIds } from './student-registry';
 import {
 	loadPersonalQrMap,
 	preparePersonalQr,
@@ -85,9 +87,17 @@ export class StudentExchangeError extends Error {
 	}
 }
 
-export function requireStudentExchangeAccess(locals: App.Locals) {
+export function requireStudentExchangeAccess(locals: App.Locals, passive = false) {
 	if (!locals.user) throw new StudentExchangeError('Silakan masuk terlebih dahulu.', 401);
 	if (!locals.sekolah?.id) throw new StudentExchangeError('Pilih sekolah terlebih dahulu.');
+	if (passive) {
+		if (
+			!canManageStudentArchive(locals.user) ||
+			(locals.user.type !== 'admin' && locals.user.sekolahId !== locals.sekolah.id)
+		)
+			throw new StudentExchangeError('Anda tidak memiliki izin mengelola data Murid Pasif.', 403);
+		return locals.sekolah.id;
+	}
 	if (locals.user.type !== 'admin' && !locals.user.permissions?.includes('rapor_manage'))
 		throw new StudentExchangeError('Anda tidak memiliki izin mengelola data rapor.', 403);
 	return locals.sekolah.id;
@@ -764,15 +774,17 @@ export async function commitStudentExchange(
 	});
 }
 
-export async function exportStudentExchange(context: ImportContext) {
+export async function exportStudentExchange(context: ImportContext, passive = false) {
 	await prepareStudentExchange();
 	const state = await snapshot(context, db);
+	const passiveIds = passive ? await loadPassiveStudentIds(context.schoolId) : null;
+	const students = state.students.filter((student) =>
+		passiveIds ? passiveIds.has(student.id) : student.semesterId === context.semesterId
+	);
 	const qrMap = context.qrManage
 		? await loadPersonalQrMap(
 				context.schoolId,
-				state.students
-					.filter((student) => student.semesterId === context.semesterId)
-					.map((student) => student.id)
+				students.map((student) => student.id)
 			)
 		: new Map<number, PersonalQr>();
 	for (const [studentId, qr] of qrMap) {
@@ -784,66 +796,66 @@ export async function exportStudentExchange(context: ImportContext) {
 			);
 		await rememberScannedQr(qr, token);
 	}
-	const records = state.students
-		.filter((student) => student.semesterId === context.semesterId)
-		.map((student) => {
-			const uid = state.links.find((link) => link.muridId === student.id)?.identityUid;
-			const source = state.sources.find((entry) => entry.identityUid === uid);
-			const profile = state.profiles.find((entry) => entry.identityUid === uid);
-			const status =
-				state.lifecycles.find(
-					(entry) => uid && entry.identityKey === muridIdentityKey({ identityUid: uid })
-				)?.status ?? 'aktif';
-			const placement = state.placements.find((entry) => entry.placement.identityUid === uid);
-			const fields: StudentExchangeFields = { ...source?.fields };
-			Object.assign(fields, {
-				'Nama Peserta Didik': student.nama,
-				NIK: student.nik ?? '',
-				NISN: student.nisn,
-				'No. KK': profile?.nomorKk ?? fields['No. KK'] ?? '',
-				'Jenis Kelamin': student.jenisKelamin === 'L' ? 'Laki-laki' : 'Perempuan',
-				'Tempat Lahir': student.tempatLahir,
-				'Tanggal Lahir': student.tanggalLahir,
-				Agama: student.agama,
-				'Anak Ke': student.anakKe == null ? '' : String(student.anakKe),
-				'Nama Ayah': student.ayah?.nama ?? '',
-				'Pekerjaan Ayah': student.ayah?.pekerjaan ?? '',
-				'Nama Ibu Kandung': student.ibu?.nama ?? '',
-				'Pekerjaan Ibu': student.ibu?.pekerjaan ?? '',
-				'Nama Wali': student.wali?.nama ?? '',
-				'Pekerjaan Wali': student.wali?.pekerjaan ?? '',
-				'Alamat Domisili': student.alamat.jalan,
-				'Kelurahan/Desa Domisili': student.alamat.desa,
-				'Kecamatan Domisili': student.alamat.kecamatan,
-				'Kabupaten/Kota Domisili': student.alamat.kabupaten,
-				'Provinsi Domisili': student.alamat.provinsi ?? '',
-				'RT Domisili': profile?.rt ?? fields['RT Domisili'] ?? '',
-				'RW Domisili': profile?.rw ?? fields['RW Domisili'] ?? '',
-				Sekolah: fields.Sekolah || state.school.nama,
-				'NPSN Sekolah': fields['NPSN Sekolah'] || state.school.npsn,
-				'Jenjang Pendidikan': fields['Jenjang Pendidikan'] || state.school.jenjangPendidikan,
-				'Rombongan Belajar': fields['Rombongan Belajar'] ?? '',
-				Desil: profile?.desilDtsen == null ? (fields.Desil ?? '') : String(profile.desilDtsen),
-				NIS: student.nis,
-				'Jenis NIS': source?.temporaryNis === student.nis ? 'Sementara' : 'Sekolah',
-				'UID Kaganga': uid ?? '',
-				'Status Murid': status === 'aktif' && (!student.kelasId || !placement) ? 'pasif' : status,
-				'Kelas Aktif': student.kelas?.nama ?? '',
-				'Asrama Aktif': placement?.room ?? '',
-				'Wali Asuh': student.waliAsuhNama ?? '',
-				'NIP Wali Asuh': student.waliAsuhNip ?? '',
-				'Sekolah Asal': student.pendidikanSebelumnya,
-				'Tanggal Masuk': student.tanggalMasuk,
-				'Kode Pos': student.alamat.kodePos ?? '',
-				'Kontak Ayah': student.ayah?.kontak ?? '',
-				'Kontak Ibu': student.ibu?.kontak ?? '',
-				'Kontak Wali': student.wali?.kontak ?? '',
-				'Kode QR Murid': qrMap.has(student.id)
-					? resolvePrintableQrToken(qrMap.get(student.id)!)!
-					: ''
-			});
-			return fields;
+	const records = students.map((student) => {
+		const uid = state.links.find((link) => link.muridId === student.id)?.identityUid;
+		const source = state.sources.find((entry) => entry.identityUid === uid);
+		const profile = state.profiles.find((entry) => entry.identityUid === uid);
+		const lifecycle = state.lifecycles.find(
+			(entry) => uid && entry.identityKey === muridIdentityKey({ identityUid: uid })
+		);
+		const status = lifecycle?.status ?? 'aktif';
+		const placement = state.placements.find((entry) => entry.placement.identityUid === uid);
+		const fields: StudentExchangeFields = { ...source?.fields };
+		Object.assign(fields, {
+			'Nama Peserta Didik': student.nama,
+			NIK: student.nik ?? '',
+			NISN: student.nisn,
+			'No. KK': profile?.nomorKk ?? fields['No. KK'] ?? '',
+			'Jenis Kelamin': student.jenisKelamin === 'L' ? 'Laki-laki' : 'Perempuan',
+			'Tempat Lahir': student.tempatLahir,
+			'Tanggal Lahir': student.tanggalLahir,
+			Agama: student.agama,
+			'Anak Ke': student.anakKe == null ? '' : String(student.anakKe),
+			'Nama Ayah': student.ayah?.nama ?? '',
+			'Pekerjaan Ayah': student.ayah?.pekerjaan ?? '',
+			'Nama Ibu Kandung': student.ibu?.nama ?? '',
+			'Pekerjaan Ibu': student.ibu?.pekerjaan ?? '',
+			'Nama Wali': student.wali?.nama ?? '',
+			'Pekerjaan Wali': student.wali?.pekerjaan ?? '',
+			'Alamat Domisili': student.alamat.jalan,
+			'Kelurahan/Desa Domisili': student.alamat.desa,
+			'Kecamatan Domisili': student.alamat.kecamatan,
+			'Kabupaten/Kota Domisili': student.alamat.kabupaten,
+			'Provinsi Domisili': student.alamat.provinsi ?? '',
+			'RT Domisili': profile?.rt ?? fields['RT Domisili'] ?? '',
+			'RW Domisili': profile?.rw ?? fields['RW Domisili'] ?? '',
+			Sekolah: fields.Sekolah || state.school.nama,
+			'NPSN Sekolah': fields['NPSN Sekolah'] || state.school.npsn,
+			'Jenjang Pendidikan': fields['Jenjang Pendidikan'] || state.school.jenjangPendidikan,
+			'Rombongan Belajar': fields['Rombongan Belajar'] ?? '',
+			Desil: profile?.desilDtsen == null ? (fields.Desil ?? '') : String(profile.desilDtsen),
+			NIS: student.nis,
+			'Jenis NIS': source?.temporaryNis === student.nis ? 'Sementara' : 'Sekolah',
+			'UID Kaganga': uid ?? '',
+			'Status Murid': passive
+				? (lifecycle?.placementStatus ?? (status === 'aktif' ? 'pasif' : status))
+				: status === 'aktif' && (!student.kelasId || !placement)
+					? 'pasif'
+					: status,
+			'Kelas Aktif': student.kelas?.nama ?? '',
+			'Asrama Aktif': placement?.room ?? '',
+			'Wali Asuh': student.waliAsuhNama ?? '',
+			'NIP Wali Asuh': student.waliAsuhNip ?? '',
+			'Sekolah Asal': student.pendidikanSebelumnya,
+			'Tanggal Masuk': student.tanggalMasuk,
+			'Kode Pos': student.alamat.kodePos ?? '',
+			'Kontak Ayah': student.ayah?.kontak ?? '',
+			'Kontak Ibu': student.ibu?.kontak ?? '',
+			'Kontak Wali': student.wali?.kontak ?? '',
+			'Kode QR Murid': qrMap.has(student.id) ? resolvePrintableQrToken(qrMap.get(student.id)!)! : ''
 		});
+		return fields;
+	});
 	return {
 		records,
 		semester: `${state.semester.tahunAjaran.nama} / ${state.semester.nama}`,

@@ -1,3 +1,4 @@
+import { canManageClassAcademics } from '$lib/server/academic-assessment-access';
 import db from '$lib/server/db';
 import { tableKokurikuler, tableMurid, tableKelas } from '$lib/server/db/schema';
 import { asc, eq } from 'drizzle-orm';
@@ -27,6 +28,9 @@ export async function POST({ request, locals }) {
 		if (!Number.isInteger(kokurikulerId) || !Number.isInteger(kelasId)) {
 			return jsonError('ID tidak valid', 400);
 		}
+		if (!(await canManageClassAcademics(locals.user, locals.sekolah.id, kelasId)))
+			return Response.json({ success: false, message: 'Kelas berada di luar penugasan.' }, { status: 403 });
+
 
 		const kokurikuler = await db.query.tableKokurikuler.findFirst({
 			where: eq(tableKokurikuler.id, kokurikulerId)

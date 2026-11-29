@@ -1,8 +1,8 @@
+import { assertClassGradeOverviewAccess } from '$lib/server/academic-assessment-access';
 import db from '$lib/server/db';
 import { tableEkstrakurikuler, tableEkstrakurikulerTujuan } from '$lib/server/db/schema';
 import { fail, redirect, error } from '@sveltejs/kit';
 import { and, asc, eq, inArray } from 'drizzle-orm';
-import { authority } from '../../../pengguna/utils.server';
 
 const TABLE_EKSTRA_MISSING_MESSAGE =
 	'Tabel ekstrakurikuler belum tersedia. Jalankan "pnpm db:push" untuk menerapkan migrasi terbaru.';
@@ -17,14 +17,9 @@ function isTableMissingError(error: unknown, tableName: string) {
 	);
 }
 
-export async function load({ depends, url, parent }) {
-	const { kelasAktif, user } = await parent();
+export async function load({ depends, url, parent, locals }) {
+	const { kelasAktif } = await parent();
 
-	// Permission check: Allow admin, wali_kelas, wali_asuh, and users with rapor_manage
-	const userType = (user as { type?: string } | null)?.type;
-	if (userType !== 'admin' && userType !== 'wali_kelas' && userType !== 'wali_asuh') {
-		authority('rapor_manage');
-	}
 
 	depends('app:ekstrakurikuler:tp');
 	const ekstrakurikulerIdParam = url.searchParams.get('ekstrakurikulerId');
@@ -58,6 +53,7 @@ export async function load({ depends, url, parent }) {
 		throw error(404, 'Ekstrakurikuler tidak ditemukan');
 	}
 
+	await assertClassGradeOverviewAccess(locals, ekstrakurikuler.kelasId);
 	if (kelasAktif?.id && ekstrakurikuler.kelasId !== kelasAktif.id) {
 		throw error(403, 'Ekstrakurikuler tidak termasuk dalam kelas aktif');
 	}
@@ -88,13 +84,16 @@ export async function load({ depends, url, parent }) {
 	};
 }
 
+async function assertExtracurricularAccess(locals: App.Locals, id: number) {
+	const activity = await db.query.tableEkstrakurikuler.findFirst({
+		columns: { kelasId: true }, where: eq(tableEkstrakurikuler.id, id)
+	});
+	if (!activity) error(404, 'Ekstrakurikuler tidak ditemukan.');
+	await assertClassGradeOverviewAccess(locals, activity.kelasId);
+}
+
 export const actions = {
 	create: async ({ request, locals }) => {
-		// Allow admin, wali_kelas, wali_asuh, and users with rapor_manage
-		const userType = (locals.user as { type?: string } | null)?.type;
-		if (userType !== 'admin' && userType !== 'wali_kelas' && userType !== 'wali_asuh') {
-			authority('rapor_manage');
-		}
 
 		const formData = await request.formData();
 		const ekstrakurikulerIdRaw = formData.get('ekstrakurikulerId');
@@ -108,6 +107,8 @@ export const actions = {
 		if (!Number.isInteger(ekstrakurikulerId)) {
 			return fail(400, { fail: 'Ekstrakurikuler tidak valid' });
 		}
+
+		await assertExtracurricularAccess(locals, ekstrakurikulerId);
 
 		if (!deskripsi) {
 			return fail(400, { fail: 'Tujuan pembelajaran ekstrakurikuler wajib diisi' });
@@ -129,11 +130,6 @@ export const actions = {
 	},
 
 	update: async ({ request, locals }) => {
-		// Allow admin, wali_kelas, wali_asuh, and users with rapor_manage
-		const userType = (locals.user as { type?: string } | null)?.type;
-		if (userType !== 'admin' && userType !== 'wali_kelas' && userType !== 'wali_asuh') {
-			authority('rapor_manage');
-		}
 
 		const formData = await request.formData();
 		const idRaw = formData.get('id');
@@ -155,6 +151,8 @@ export const actions = {
 		if (!Number.isInteger(ekstrakurikulerId)) {
 			return fail(400, { fail: 'Ekstrakurikuler tidak valid' });
 		}
+
+		await assertExtracurricularAccess(locals, ekstrakurikulerId);
 
 		if (!deskripsi) {
 			return fail(400, { fail: 'Tujuan pembelajaran ekstrakurikuler wajib diisi' });
@@ -186,11 +184,6 @@ export const actions = {
 	},
 
 	delete: async ({ request, locals }) => {
-		// Allow admin, wali_kelas, wali_asuh, and users with rapor_manage
-		const userType = (locals.user as { type?: string } | null)?.type;
-		if (userType !== 'admin' && userType !== 'wali_kelas' && userType !== 'wali_asuh') {
-			authority('rapor_manage');
-		}
 
 		const formData = await request.formData();
 		const rawIds = formData.getAll('ids');
@@ -205,6 +198,14 @@ export const actions = {
 		if (!ids.length) {
 			return fail(400, { fail: 'Pilih tujuan ekstrakurikuler yang akan dihapus' });
 		}
+
+		const goals = await db.query.tableEkstrakurikulerTujuan.findMany({
+			columns: { ekstrakurikulerId: true },
+			where: inArray(tableEkstrakurikulerTujuan.id, ids)
+		});
+		if (goals.length !== ids.length) return fail(404, { fail: 'Tujuan ekstrakurikuler tidak ditemukan.' });
+		for (const id of new Set(goals.map((goal) => goal.ekstrakurikulerId)))
+			await assertExtracurricularAccess(locals, id);
 
 		try {
 			await db

@@ -217,7 +217,37 @@ try {
 	assert.equal(first.rows[0].action, 'new', first.rows[0].message);
 	assert.match(first.rows[0].nis, /^TMP-/);
 	await assert.rejects(() => commit(parsed, first, [999]), /Pilihan/);
-	await commit(parsed, first);
+	const operatorLocals = {
+		...actor.locals,
+		user: { ...actor.locals.user, type: 'user', roles: ['operator'], sekolahId: schoolId }
+	};
+	const { POST: importStudents } = await vite.ssrLoadModule(
+		'/src/routes/api/rapor/impor-siswa/+server.ts'
+	);
+	const importUrl = new URL('http://localhost/api/rapor/impor-siswa?scope=pasif');
+	async function importFromPassive(operation, plan) {
+		const body = new FormData();
+		body.set('file', csv([fields]));
+		body.set('semesterId', String(semesterId));
+		body.set('operation', operation);
+		if (plan) {
+			body.set('token', plan.token);
+			body.set('rows', String(plan.rows[0].row));
+		}
+		return (
+			await importStudents({
+				locals: operatorLocals,
+				url: importUrl,
+				request: new Request(importUrl, { method: 'POST', body })
+			})
+		).json();
+	}
+	const passivePreview = await importFromPassive('preview');
+	assert.equal(passivePreview.rows[0].action, 'new');
+	assert.match(
+		(await importFromPassive('commit', passivePreview)).message,
+		/1 siswa baru masuk Murid Pasif/
+	);
 	const student = (
 		await get('SELECT * FROM murid WHERE sekolah_id=? AND semester_id=?', [schoolId, semesterId])
 	)[0];
@@ -340,6 +370,7 @@ try {
 		gradesBefore
 	);
 	const exported = await exchange.exportStudentExchange(context);
+	assert.equal((await exchange.exportStudentExchange(context, true)).records.length, 0);
 	assert.equal(exported.records.length, 1);
 	assert.equal(exported.records[0]['Nama Ayah'], 'Ayah Uji');
 	assert.equal(exported.records[0]['Kelas Aktif'], 'X QA');
@@ -435,6 +466,40 @@ try {
 	assert.equal(
 		archivedExport.records.find((row) => row['UID Kaganga'] === uid)['Status Murid'],
 		'alumni'
+	);
+	const otherSemester = await insert('semester', {
+		tahun_ajaran_id: year,
+		nama: 'Genap',
+		tipe: 'genap',
+		is_aktif: 0
+	});
+	const passiveExport = await exchange.exportStudentExchange(
+		{ ...context, semesterId: otherSemester },
+		true
+	);
+	assert.equal(
+		passiveExport.records.find((row) => row['UID Kaganga'] === uid)['Status Murid'],
+		'alumni'
+	);
+	const { GET: downloadStudents } = await vite.ssrLoadModule(
+		'/src/routes/api/rapor/unduh-data-siswa/+server.ts'
+	);
+	const passiveCsv = await downloadStudents({
+		locals: operatorLocals,
+		url: new URL('http://localhost/api/rapor/unduh-data-siswa?scope=pasif&format=csv')
+	});
+	assert.match(passiveCsv.headers.get('content-disposition'), /data-murid-pasif\.csv/);
+	assert.match(await passiveCsv.text(), new RegExp(uid));
+	assert.throws(
+		() =>
+			exchange.requireStudentExchangeAccess(
+				{
+					...actor.locals,
+					user: { type: 'user', roles: ['operator'], sekolahId: schoolId + 1 }
+				},
+				true
+			),
+		/izin/
 	);
 	await assert.rejects(
 		() => exchange.previewStudentExchange(parsed, { schoolId: schoolId + 99999, semesterId }),

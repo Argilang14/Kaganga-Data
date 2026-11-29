@@ -2308,6 +2308,15 @@ export const tableJadwalMapel = sqliteTable(
 	]
 );
 
+export const tableMapelKurikulumLink = sqliteTable('mapel_kurikulum_link', {
+	mataPelajaranId: int('mata_pelajaran_id')
+		.primaryKey()
+		.references(() => tableMataPelajaran.id, { onDelete: 'cascade' }),
+	jadwalMapelId: int('jadwal_mapel_id')
+		.notNull()
+		.references(() => tableJadwalMapel.id, { onDelete: 'cascade' })
+});
+
 export const tableJadwalTargetJp = sqliteTable(
 	'jadwal_target_jp',
 	{

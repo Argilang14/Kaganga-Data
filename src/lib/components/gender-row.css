@@ -1,0 +1,19 @@
+.table tbody tr[data-gender='L'] {
+	--gender-row-accent: var(--color-blue-400);
+}
+.table tbody tr[data-gender='P'] {
+	--gender-row-accent: var(--color-pink-400);
+}
+.table tbody tr:is([data-gender='L'], [data-gender='P']) {
+	--gender-row-tint: 10%;
+	--gender-row-background: color-mix(
+		in oklab,
+		var(--gender-row-accent) var(--gender-row-tint),
+		var(--color-base-100)
+	);
+	background: var(--gender-row-background);
+}
+.table tbody tr:is([data-gender='L'], [data-gender='P']):hover {
+	--gender-row-tint: 16%;
+	background: var(--gender-row-background);
+}

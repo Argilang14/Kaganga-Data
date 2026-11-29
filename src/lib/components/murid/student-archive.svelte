@@ -7,10 +7,8 @@
 	import Icon from '$lib/components/icon.svelte';
 	import { modalRoute } from '$lib/utils';
 	import MuridModals from './modals.svelte';
-	import PurgeMuridModal from '$lib/components/murid/purge-murid-modal.svelte';
 	import type { loadStudentArchive } from '$lib/server/student-archive';
 	import type { ActionData } from '../../../routes/(informasi-umum)/murid/semua/$types';
-	let purgeModal = $state<PurgeMuridModal | null>(null);
 	let { data, form }: { data: Awaited<ReturnType<typeof loadStudentArchive>>; form: ActionData } =
 		$props();
 	let selectedIds = $state<number[]>([]);
@@ -654,15 +652,6 @@
 									</dialog>
 								{:else if row.needsIdentityReview}
 									<span class="text-xs opacity-60">Perlu diperiksa admin</span>
-								{:else if row.status === 'keluar' && data.canReviewIdentity}
-									<button
-										class="btn btn-error btn-soft btn-sm btn-square shadow-none"
-										type="button"
-										data-purge-id={row.id}
-										title={row.identityKey.startsWith('uid:') ? 'Hapus permanen' : 'Hapus snapshot'}
-										aria-label={`${row.identityKey.startsWith('uid:') ? 'Hapus permanen' : 'Hapus snapshot'} ${row.nama}`}
-										onclick={() => purgeModal?.open(row)}><Icon name="del" /></button
-									>
 								{:else}<span class="text-xs opacity-50">-</span>{/if}
 							</td></tr
 						>{:else}<tr
@@ -722,7 +711,6 @@
 	</div>
 </div>
 
-{#if data.canReviewIdentity}<PurgeMuridModal bind:this={purgeModal} />{/if}
 <MuridModals formSubmitting={false} submitBulkDelete={(event) => event.preventDefault()} />
 
 <style>

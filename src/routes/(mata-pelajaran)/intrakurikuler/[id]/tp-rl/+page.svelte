@@ -267,33 +267,7 @@
 		selectedAgamaId = nextSelection;
 	});
 
-	$effect(() => {
-		// When kelas aktif changes and we're viewing the parent religion-based mapel,
-		// attempt to resolve the assigned local mapel for the logged-in user
-		// in the newly selected kelas and navigate to its TP page so the
-		// tujuan pembelajaran shown correspond to the active kelas.
-		const kelasAktif = page.data?.kelasAktif ?? null;
-		if (!kelasAktif) return;
-		if (!isReligionBasedMapel) return;
-		const u = page.data?.user;
-		if (!u || !isRestrictedTeacher(u) || !u.mataPelajaranId) return;
-		(async () => {
-			try {
-				const res = await fetch(`/api/assigned-mapel/resolve?kelas_id=${kelasAktif.id}`);
-				if (!res.ok) return;
-				const json = await res.json();
-				const assignedLocalId = Number(json.assignedLocalMapelId ?? null);
-				if (!Number.isFinite(assignedLocalId)) return;
-				if (assignedLocalId === Number(data.mapel?.id)) return;
-				void goto(`/intrakurikuler/${assignedLocalId}/tp-rl`, { replaceState: true });
-			} catch {
-				// ignore network errors silently
-			}
-		})();
-	});
-
-	// When kelas aktif changes for non-agama pages (or generally), reload the
-	// tujuan pembelajaran and bobot data so the table reflects the active class.
+	// Resolve the same subject in the newly selected class.
 	$effect(() => {
 		const kelasAktif = page.data?.kelasAktif ?? null;
 		const nextId = kelasAktif ? kelasAktif.id : null;
@@ -314,15 +288,14 @@
 					if (res.ok) {
 						const json = await res.json();
 						const mappedId = Number(json?.mapelId ?? null);
-						if (Number.isFinite(mappedId) && mappedId !== Number(data.mapel?.id)) {
+						if (Number.isSafeInteger(mappedId) && mappedId > 0 && mappedId !== Number(data.mapel?.id)) {
 							// navigate to the mapped mapel id so parent() load uses the new id
 							void goto(`/intrakurikuler/${mappedId}/tp-rl`, { replaceState: true });
 							return;
 						}
 					}
 				}
-				// fallback: invalidate loads so page data refreshes even if no mapping
-				await Promise.all([invalidate('app:mapel'), invalidate('app:mapel_tp-rl')]);
+				await goto('/intrakurikuler', { replaceState: true });
 			} catch {
 				// ignore network errors
 			}

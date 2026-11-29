@@ -1,20 +1,14 @@
-﻿import db from '$lib/server/db/index.js';
 import { ensureMataPelajaranSchema } from '$lib/server/db/ensure-mata-pelajaran';
-import { ensureAgamaMapelForClasses } from '$lib/server/mapel-agama.js';
-import { ensurePksMapelForClasses } from '$lib/server/mapel-pks.js';
-import {
-	tableMataPelajaran,
-	tableTujuanPembelajaran,
-	tableAuthUserMataPelajaran,
-	tableAuthUser
-} from '$lib/server/db/schema.js';
+import { assertAcademicSubjectAccess, canManageClassAcademics } from '$lib/server/academic-assessment-access';
+import { getAksesMapelUser } from '$lib/server/mapel-access';
+import type { PageServerLoad } from './$types';
+import db from '$lib/server/db/index.js';
+import { tableMataPelajaran, tableTujuanPembelajaran } from '$lib/server/db/schema.js';
 import { agamaMapelNames, agamaMapelOptions, pksMapelNames, pksMapelOptions } from '$lib/statics';
 import { unflattenFormData } from '$lib/utils';
 import { fail } from '@sveltejs/kit';
 import { and, asc, eq, inArray } from 'drizzle-orm';
 import { readBufferToAoA } from '$lib/utils/excel.js';
-import { redirect } from '@sveltejs/kit';
-import { authority } from '../../../../pengguna/utils.server';
 
 const MAX_IMPORT_FILE_SIZE = 2 * 1024 * 1024; // 2MB
 
@@ -34,308 +28,44 @@ function isXlsxMime(type: string | null | undefined) {
 	return type === 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 }
 
-export async function load({ depends, params, parent }) {
-	await ensureMataPelajaranSchema();
-	// Check permission: admin, wali_kelas, wali_asuh, and users with rapor_manage can access
-	// Also allow 'user' type (guru mapel) since they're filtered server-side
-	const { user } = await parent();
-	const userType = (user as { type?: string } | null)?.type;
-
-	// Allow admin, wali_kelas, wali_asuh, and 'user' (guru mapel) to proceed
-	// wali_kelas/wali_asuh already validated by hooks.server.ts to access only their own kelas
-	if (
-		userType !== 'admin' &&
-		userType !== 'user' &&
-		userType !== 'wali_kelas' &&
-		userType !== 'wali_asuh'
-	) {
-		authority('rapor_manage');
-	}
-
+export const load: PageServerLoad = async ({ depends, parent, locals }) => {
 	depends('app:mapel_tp-rl');
-	// pull mapel and user from parent so we can adapt behaviour for assigned agama teachers
 	const { mapel } = await parent();
-
-	await ensureAgamaMapelForClasses([mapel.kelasId]);
-	await ensurePksMapelForClasses([mapel.kelasId]);
-
-	let tujuanPembelajaran = [];
-
-	let agamaOptions: Array<{
-		id: number;
-		label: string;
-		name: string;
-		isActive: boolean;
-	}> = [];
-
-	// Determine which religion-based subject group we're working with
-	const isPksMapel = (pksMapelNames as readonly string[]).includes(mapel.nama);
-	const targetNames: string[] = isPksMapel ? [...pksMapelNames] : [...agamaMapelNames];
-	const targetOptions = isPksMapel ? pksMapelOptions : agamaMapelOptions;
-
-	// prepare container for religion-based variant mapel in this kelas
-	let kelasAgamaMapel: Array<{ id: number; nama: string }> = [];
-
-	// Collect user's assigned agama variant names early (for filtering agamaOptions)
-	const userAssignedAgamaNames = new Set<string>();
-	if (user && isRestrictedTeacher(user) && user.id) {
-		try {
-			const userAssignedMapels = await db.query.tableAuthUserMataPelajaran.findMany({
-				columns: { mataPelajaranId: true },
-				where: eq(tableAuthUserMataPelajaran.authUserId, user.id)
-			});
-
-			if (userAssignedMapels.length > 0) {
-				const assignedRecords = await db.query.tableMataPelajaran.findMany({
-					columns: { nama: true },
-					where: inArray(
-						tableMataPelajaran.id,
-						userAssignedMapels.map((m) => m.mataPelajaranId)
-					)
-				});
-
-				for (const record of assignedRecords) {
-					if (targetNames.includes(record.nama)) {
-						userAssignedAgamaNames.add((record.nama || '').trim().toLowerCase());
-					}
-				}
-			}
-		} catch (err) {
-			console.warn('[tp-rl] failed to collect userAssignedAgamaNames', err);
-		}
-	}
-
-	// Check if mapel is agama parent OR if user has agama variant assigned
-	const shouldShowAgamaOptions =
-		targetNames.includes(mapel.nama) || userAssignedAgamaNames.size > 0;
-
-	if (shouldShowAgamaOptions) {
-		kelasAgamaMapel = await db.query.tableMataPelajaran.findMany({
-			columns: { id: true, nama: true },
-			where: and(
-				eq(tableMataPelajaran.kelasId, mapel.kelasId),
-				inArray(tableMataPelajaran.nama, targetNames)
-			)
-		});
-
-		const mapelByName = new Map(kelasAgamaMapel.map((item) => [item.nama, item]));
-
-		agamaOptions = targetOptions
-			.filter((option) => option.key !== 'umum')
-			.map((option) => {
-				const variant = mapelByName.get(option.name);
-				if (!variant) return null;
-
-				// For users with assigned agama/PKS variants, only include agama options they have assigned
-				if (
-					userAssignedAgamaNames.size > 0 &&
-					!userAssignedAgamaNames.has((option.name || '').trim().toLowerCase())
-				) {
-					return null;
-				}
-
-				return {
-					id: variant.id,
-					label: option.label,
-					name: option.name,
-					isActive: variant.id === mapel.id
-				};
-			})
-			.filter((item): item is NonNullable<typeof item> => Boolean(item));
-	}
-
-	// compute assignedLocalMapelId: if the logged-in user has an assigned
-	// mataPelajaranId, attempt to resolve a local mapel in this kelas with the
-	// same normalized name as the assigned mapel. This is useful for client
-	// logic to lock the agama select even when the global assigned id differs
-	// across kelas rows.
-	// For multi-mapel users, also check the join table for any agama assignment.
-	let assignedLocalMapelId: number | null = null;
-	let assignedGlobalId: number | null = null;
-	let assignedGlobalName: string | null = null;
-	let userHasMultiAgama = false;
-	try {
-		if (user && isRestrictedTeacher(user)) {
-			// Check if user has multi-mapel in join table FIRST, regardless of legacy mataPelajaranId
-			if (user.id) {
-				const userAssignedMapels = await db.query.tableAuthUserMataPelajaran.findMany({
-					columns: { mataPelajaranId: true },
-					where: eq(tableAuthUserMataPelajaran.authUserId, user.id)
-				});
-
-				if (userAssignedMapels.length > 1) {
-					// User has multi-mapel - clear legacy mataPelajaranId if set (one-time fix for existing users)
-					if (user.mataPelajaranId) {
-						await db
-							.update(tableAuthUser)
-							.set({ mataPelajaranId: null })
-							.where(eq(tableAuthUser.id, user.id));
-						user.mataPelajaranId = null; // Update in-memory copy
-					}
-				}
-			}
-
-			// First priority: check legacy mataPelajaranId field
-			if (user.mataPelajaranId) {
-				const assigned = await db.query.tableMataPelajaran.findFirst({
-					columns: { id: true, nama: true },
-					where: eq(tableMataPelajaran.id, Number(user.mataPelajaranId))
-				});
-				if (assigned && assigned.nama) {
-					assignedGlobalId = assigned.id;
-					assignedGlobalName = assigned.nama;
-					const norm = normalizeText(assigned.nama);
-					const foundLocal = (kelasAgamaMapel ?? []).find((r) => normalizeText(r.nama) === norm);
-					if (foundLocal) assignedLocalMapelId = foundLocal.id;
-				}
-			}
-			// Second priority: for multi-mapel users, check join table for any agama assignment
-			else if (user.id) {
-				const userAssignedMapels = await db.query.tableAuthUserMataPelajaran.findMany({
-					columns: { mataPelajaranId: true },
-					where: eq(tableAuthUserMataPelajaran.authUserId, user.id)
-				});
-
-				if (userAssignedMapels.length > 0) {
-					const assignedRecords = await db.query.tableMataPelajaran.findMany({
-						columns: { id: true, nama: true },
-						where: inArray(
-							tableMataPelajaran.id,
-							userAssignedMapels.map((m) => m.mataPelajaranId)
-						)
-					});
-
-					// Count how many agama variants this user has assigned
-					const agamaVariantsCount = assignedRecords.filter((r) =>
-						targetNames.includes(r.nama)
-					).length;
-					userHasMultiAgama = agamaVariantsCount > 1;
-
-					// Find first agama variant in user's assignments
-					for (const record of assignedRecords) {
-						if (targetNames.includes(record.nama)) {
-							assignedGlobalName = record.nama;
-							const norm = normalizeText(record.nama);
-							const foundLocal = (kelasAgamaMapel ?? []).find(
-								(r) => normalizeText(r.nama) === norm
-							);
-							if (foundLocal) {
-								assignedLocalMapelId = foundLocal.id;
-								assignedGlobalId = record.id;
-							}
-							break;
-						}
-					}
-				}
-			}
-		}
-	} catch {
-		// non-fatal
-	}
-
-	// Server-side enforcement: if the logged-in user is a 'user' assigned to a
-	// SINGLE agama variant that exists in this kelas, do not allow them to
-	// view a different agama variant — redirect to their assigned local mapel.
-	// For multi-mapel users with multiple agama variants, allow access to all pages
-	// (client-side logic will handle locking when appropriate).
-	if (assignedLocalMapelId && user && isRestrictedTeacher(user) && !userHasMultiAgama) {
-		const requestedId = Number(params.id);
-		if (Number.isFinite(requestedId) && requestedId !== assignedLocalMapelId) {
-			// redirect to the assigned local mapel's TP page
-			throw redirect(303, `/intrakurikuler/${assignedLocalMapelId}/tp-rl`);
-		}
-	}
-
-	// If the current mapel is the parent agama page and the logged-in user
-	// is assigned to a specific agama variant that exists in this kelas,
-	// return the tujuan pembelajaran for that assigned variant so the
-	// page shows the correct TP even without client navigation.
-	// Supports both legacy (mataPelajaranId) and multi-mapel (join table) users.
-	let agamaSelection = agamaOptions.find((item) => item.isActive)?.id?.toString() ?? '';
-	if (
-		agamaOptions.length > 0 &&
-		user &&
-		isRestrictedTeacher(user) &&
-		assignedLocalMapelId &&
-		normalizeText(mapel.nama) === normalizeText(agamaMapelOptions[0].name)
-	) {
-		const assignedLocal = agamaOptions.find((opt) => opt.id === assignedLocalMapelId);
-		if (assignedLocal) {
-			// load tujuan for the assigned variant instead of the parent mapel
-			agamaSelection = String(assignedLocal.id);
-			tujuanPembelajaran = await db.query.tableTujuanPembelajaran.findMany({
-				where: eq(tableTujuanPembelajaran.mataPelajaranId, assignedLocal.id),
-				orderBy: asc(tableTujuanPembelajaran.createdAt)
-			});
-			// mark active
-			agamaOptions = agamaOptions.map((opt) => ({
-				...opt,
-				isActive: opt.id === assignedLocal.id
-			}));
-			return {
-				tujuanPembelajaran,
-				agamaOptions,
-				agamaSelection,
-				assignedLocalMapelId,
-				// server-enforced disabled flag: only disable for single-assignment (legacy) users
-				// For multi-mapel users, client-side logic handles locking based on parent page check
-				agamaSelectDisabled: Boolean(
-					isRestrictedTeacher(user) &&
-					user?.mataPelajaranId && // Only if user has legacy single mataPelajaranId
-					assignedGlobalId &&
-					((): boolean => {
-						const name = assignedGlobalName as (typeof agamaMapelNames)[number] | undefined;
-						return Boolean(name && agamaMapelNames.includes(name));
-					})()
-				),
-				lockedAgamaSelectionId: assignedLocalMapelId ?? assignedGlobalId,
-				meta: { title: `Tujuan Pembelajaran - ${assignedLocal.name}` }
-			};
-		}
-	}
-
-	// default behaviour: load tujuan for the requested mapel id
-	tujuanPembelajaran = await db.query.tableTujuanPembelajaran.findMany({
-		where: eq(tableTujuanPembelajaran.mataPelajaranId, +params.id),
+	await ensureMataPelajaranSchema();
+	const canManage = Boolean(locals.sekolah &&
+		await canManageClassAcademics(locals.user, locals.sekolah.id, mapel.kelasId));
+	const access = !canManage && locals.user ? await getAksesMapelUser(locals.user, mapel.kelasId) : null;
+	const options = (pksMapelNames as readonly string[]).includes(mapel.nama)
+		? pksMapelOptions
+		: (agamaMapelNames as readonly string[]).includes(mapel.nama) ? agamaMapelOptions : [];
+	const variants = options.length ? await db.query.tableMataPelajaran.findMany({
+		columns: { id: true, nama: true },
+		where: and(eq(tableMataPelajaran.kelasId, mapel.kelasId),
+			inArray(tableMataPelajaran.nama, options.map((option) => option.name)))
+	}) : [];
+	const agamaOptions = options.flatMap((option) => {
+		const variant = variants.find((row) => row.nama === option.name);
+		if (option.key === 'umum' || !variant || (access && !access.ids.has(variant.id))) return [];
+		return [{ id: variant.id, label: option.label, name: option.name, isActive: variant.id === mapel.id }];
+	});
+	const tujuanPembelajaran = await db.query.tableTujuanPembelajaran.findMany({
+		where: eq(tableTujuanPembelajaran.mataPelajaranId, mapel.id),
 		orderBy: asc(tableTujuanPembelajaran.createdAt)
 	});
-
-	const agamaSelectDisabledValue = Boolean(
-		isRestrictedTeacher(user) &&
-		user?.mataPelajaranId && // Only if user has legacy single mataPelajaranId
-		assignedGlobalId &&
-		((): boolean => {
-			const name = assignedGlobalName as (typeof agamaMapelNames)[number] | undefined;
-			return Boolean(name && agamaMapelNames.includes(name));
-		})()
-	);
-
 	return {
-		tujuanPembelajaran,
-		agamaOptions,
-		agamaSelection,
-		assignedLocalMapelId,
-		// server-enforced disabled flag: only disable for single-assignment (legacy) users
-		// For multi-mapel users, client-side logic handles locking based on parent page check
-		agamaSelectDisabled: agamaSelectDisabledValue,
-		lockedAgamaSelectionId: assignedLocalMapelId ?? assignedGlobalId,
-		userHasMultiAgama,
-		meta: { title: `Tujuan Pembelajaran - ${mapel.nama}` }
+		tujuanPembelajaran, agamaOptions,
+		agamaSelection: agamaOptions.find((option) => option.isActive)?.id.toString() ?? '',
+		assignedLocalMapelId: null,
+		agamaSelectDisabled: false,
+		lockedAgamaSelectionId: null,
+		userHasMultiAgama: agamaOptions.length > 1,
+		meta: { title: 'Tujuan Pembelajaran - ' + mapel.nama }
 	};
-}
+};
 
 export const actions = {
 	async save({ params, request, locals }) {
-		// Allow admin, wali_kelas, wali_asuh, rapor_manage permission holders, and guru mapel
-		const userType = (locals.user as { type?: string } | null)?.type;
-		if (
-			userType !== 'admin' &&
-			userType !== 'user' &&
-			userType !== 'wali_kelas' &&
-			userType !== 'wali_asuh'
-		) {
-			authority('rapor_manage');
-		}
+		await assertAcademicSubjectAccess(locals, Number(params.id));
 
 		const formData = await request.formData();
 		const payload = unflattenFormData<{
@@ -413,48 +143,36 @@ export const actions = {
 			return { message: `Tidak ada perubahan pada tujuan pembelajaran` };
 		}
 
-		if (toUpdate.length > 0) {
-			await Promise.all(
-				toUpdate.map((entry) =>
-					entry.id
-						? db
-								.update(tableTujuanPembelajaran)
-								.set({ lingkupMateri, deskripsi: entry.deskripsi, mataPelajaranId })
-								.where(eq(tableTujuanPembelajaran.id, entry.id))
-						: Promise.resolve()
-				)
-			);
-		}
-
-		if (toInsert.length > 0) {
-			await db.insert(tableTujuanPembelajaran).values(
-				toInsert.map((entry) => ({
-					lingkupMateri,
-					deskripsi: entry.deskripsi,
-					mataPelajaranId
-				}))
-			);
-		}
-
-		if (toDeleteIds.length > 0) {
-			await db
-				.delete(tableTujuanPembelajaran)
-				.where(inArray(tableTujuanPembelajaran.id, toDeleteIds));
-		}
-
-		return { message: `Tujuan pembelajaran berhasil diperbarui` };
+		return db.transaction(async (tx) => {
+			const subjectCondition = eq(tableTujuanPembelajaran.mataPelajaranId, mataPelajaranId);
+			const submittedIds = [...new Set(entries.flatMap((entry) => entry.id === undefined ? [] : [entry.id]))];
+			if (submittedIds.length) {
+				const owned = await tx.select({ id: tableTujuanPembelajaran.id })
+					.from(tableTujuanPembelajaran)
+					.where(and(subjectCondition, inArray(tableTujuanPembelajaran.id, submittedIds)));
+				if (owned.length !== submittedIds.length)
+					return fail(400, { fail: 'Tujuan pembelajaran berada di luar mata pelajaran ini.' });
+			}
+			for (const entry of toUpdate) {
+				await tx.update(tableTujuanPembelajaran)
+					.set({ lingkupMateri, deskripsi: entry.deskripsi })
+					.where(and(subjectCondition, eq(tableTujuanPembelajaran.id, entry.id!)));
+			}
+			if (toInsert.length) {
+				await tx.insert(tableTujuanPembelajaran).values(
+					toInsert.map((entry) => ({ lingkupMateri, deskripsi: entry.deskripsi, mataPelajaranId }))
+				);
+			}
+			if (toDeleteIds.length) {
+				await tx.delete(tableTujuanPembelajaran)
+					.where(and(subjectCondition, inArray(tableTujuanPembelajaran.id, toDeleteIds)));
+			}
+			return { message: 'Tujuan pembelajaran berhasil diperbarui.' };
+		});
 	},
 
 	async aigenerate({ params, request, locals }) {
-		const userType = locals.user?.type;
-		if (
-			userType !== 'admin' &&
-			userType !== 'user' &&
-			userType !== 'wali_kelas' &&
-			userType !== 'wali_asuh'
-		) {
-			authority('rapor_manage');
-		}
+		await assertAcademicSubjectAccess(locals, Number(params.id));
 		const mataPelajaranId = Number(params.id);
 		const sekolahId = locals.sekolah?.id;
 		if (!Number.isInteger(mataPelajaranId) || !sekolahId) {
@@ -520,29 +238,29 @@ export const actions = {
 		};
 	},
 
-	async delete({ request, locals }) {
+	async delete({ request, locals, params }) {
 		await ensureMataPelajaranSchema();
-		// Allow admin, wali_kelas, wali_asuh, rapor_manage permission holders, and guru mapel
-		const userType = (locals.user as { type?: string } | null)?.type;
-		if (
-			userType !== 'admin' &&
-			userType !== 'user' &&
-			userType !== 'wali_kelas' &&
-			userType !== 'wali_asuh'
-		) {
-			authority('rapor_manage');
-		}
+		await assertAcademicSubjectAccess(locals, Number(params.id));
 
 		const formData = await request.formData();
 		const idsRaw = formData.getAll('ids');
-		const ids = idsRaw.map((value) => Number(value)).filter((value) => Number.isFinite(value));
-
-		if (ids.length === 0) {
-			return fail(400, { fail: `Data tujuan pembelajaran tidak ditemukan.` });
+		const ids = [...new Set(idsRaw.map((value) => Number(value)))];
+		if (!ids.length || ids.some((id) => !Number.isSafeInteger(id) || id <= 0)) {
+			return fail(400, { fail: 'Data tujuan pembelajaran tidak ditemukan.' });
 		}
 
-		await db.delete(tableTujuanPembelajaran).where(inArray(tableTujuanPembelajaran.id, ids));
-		return { message: `Lingkup materi dan tujuan pembelajaran telah dihapus.` };
+		const condition = and(
+			inArray(tableTujuanPembelajaran.id, ids),
+			eq(tableTujuanPembelajaran.mataPelajaranId, Number(params.id))
+		);
+		return db.transaction(async (tx) => {
+			const rows = await tx.select({ id: tableTujuanPembelajaran.id })
+				.from(tableTujuanPembelajaran).where(condition);
+			if (rows.length !== ids.length)
+				return fail(400, { fail: 'Tujuan pembelajaran berada di luar mata pelajaran ini.' });
+			await tx.delete(tableTujuanPembelajaran).where(condition);
+			return { message: 'Lingkup materi dan tujuan pembelajaran telah dihapus.' };
+		});
 	},
 
 	async savebobot({
@@ -554,16 +272,7 @@ export const actions = {
 		request: Request;
 		locals: App.Locals;
 	}) {
-		// Allow admin, wali_kelas, wali_asuh, rapor_manage permission holders, and guru mapel
-		const userType = (locals.user as { type?: string } | null)?.type;
-		if (
-			userType !== 'admin' &&
-			userType !== 'user' &&
-			userType !== 'wali_kelas' &&
-			userType !== 'wali_asuh'
-		) {
-			authority('rapor_manage');
-		}
+		await assertAcademicSubjectAccess(locals, Number(params.id));
 
 		const mataPelajaranId = Number(params.id);
 		if (!Number.isFinite(mataPelajaranId)) {
@@ -636,16 +345,7 @@ export const actions = {
 	},
 
 	async import({ params, request, locals }) {
-		// Allow admin, wali_kelas, wali_asuh, rapor_manage permission holders, and guru mapel
-		const userType = (locals.user as { type?: string } | null)?.type;
-		if (
-			userType !== 'admin' &&
-			userType !== 'user' &&
-			userType !== 'wali_kelas' &&
-			userType !== 'wali_asuh'
-		) {
-			authority('rapor_manage');
-		}
+		await assertAcademicSubjectAccess(locals, Number(params.id));
 
 		const mataPelajaranId = Number(params.id);
 		if (!Number.isFinite(mataPelajaranId)) {
@@ -799,4 +499,3 @@ export const actions = {
 		return { message: parts.join(' '), longEntryCount };
 	}
 };
-import { isRestrictedTeacher } from '$lib/access-position';

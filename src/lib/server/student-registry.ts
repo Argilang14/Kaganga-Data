@@ -21,10 +21,12 @@ import { writeAuditLog } from './audit-log';
 type StudentView = 'semua' | 'kelas' | 'asrama' | 'pasif';
 export type RegistryStudent = {
 	id: number;
+	lifecycle_id: number | null;
 	uid: string | null;
 	nama: string;
 	nis: string;
 	nisn: string;
+	jenis_kelamin: 'L' | 'P' | null;
 	status: string;
 	placement_status: string | null;
 	tanggal_status: string | null;
@@ -54,6 +56,32 @@ export type RegistryStudent = {
 		selesai_alasan: string | null;
 	}[];
 };
+
+const passiveStudentCondition =
+	"(status<>'aktif' OR placement_status IS NOT NULL OR kelas_id IS NULL)";
+
+function studentRegistrySource(semester: number, periodIndependent: boolean) {
+	return `WITH ranked AS (
+	 SELECT m.*,l.id AS lifecycle_id,mi.identity_uid AS uid,COALESCE(l.status,'aktif') AS status,COALESCE(l.needs_identity_review,0) AS review,l.placement_status,l.tanggal_status,l.alasan,
+	 ${periodIndependent ? 'c.nama' : `CASE WHEN m.semester_id=${semester} THEN c.nama ELSE NULL END`} AS kelas,p.kamar_id,g.semester_id AS kamar_semester_id,g.nama || ' / ' || k.nama AS asrama,
+	 COALESCE(NULLIF(TRIM(w.nama),''),NULLIF(TRIM(m.wali_asuh_nama),'')) AS wali_asuh,
+	 ROW_NUMBER() OVER(PARTITION BY COALESCE(mi.identity_uid,'row:'||m.id) ORDER BY (m.id=l.last_murid_id) DESC,${periodIndependent ? '' : `(m.semester_id=${semester}) DESC,`}s.created_at DESC,m.id DESC) AS position
+	 FROM murid m LEFT JOIN murid_identity_link mi ON mi.murid_id=m.id AND mi.sekolah_id=m.sekolah_id
+	 LEFT JOIN murid_lifecycle l ON l.sekolah_id=m.sekolah_id AND l.identity_key='uid:'||mi.identity_uid
+	 LEFT JOIN kelas c ON c.id=m.kelas_id LEFT JOIN semester s ON s.id=m.semester_id
+	 LEFT JOIN pegawai w ON w.id=m.wali_asuh_pegawai_id AND w.sekolah_id=m.sekolah_id
+	 LEFT JOIN asrama_penempatan p ON p.sekolah_id=m.sekolah_id AND p.identity_uid=mi.identity_uid AND p.selesai IS NULL AND p.mulai<=?
+	 LEFT JOIN asrama_kamar k ON k.id=p.kamar_id LEFT JOIN asrama g ON g.id=k.asrama_id WHERE m.sekolah_id=?
+), students AS (SELECT * FROM ranked WHERE position=1)`;
+}
+
+export async function loadPassiveStudentIds(school: number) {
+	const result = await db.$client.execute({
+		sql: `${studentRegistrySource(0, true)} SELECT id FROM students WHERE ${passiveStudentCondition}`,
+		args: [dormToday(), school]
+	});
+	return new Set(result.rows.map((row) => Number(row.id)));
+}
 
 export async function loadStudentRegistry(event: ServerLoadEvent, requestedView?: StudentView) {
 	const view = requestedView ?? (event.url.pathname.split('/').at(-1) as StudentView);
@@ -86,27 +114,15 @@ export async function loadStudentRegistry(event: ServerLoadEvent, requestedView?
 		hasRole(event.locals.user, 'wali_asuh') &&
 		!isFullAccess(event.locals.user) &&
 		!hasRole(event.locals.user, 'operator', 'wali_asrama');
-	const source = `WITH ranked AS (
-	 SELECT m.*,mi.identity_uid AS uid,COALESCE(l.status,'aktif') AS status,COALESCE(l.needs_identity_review,0) AS review,l.placement_status,l.tanggal_status,l.alasan,
-	 ${periodIndependent ? 'c.nama' : `CASE WHEN m.semester_id=${semester} THEN c.nama ELSE NULL END`} AS kelas,p.kamar_id,g.semester_id AS kamar_semester_id,g.nama || ' / ' || k.nama AS asrama,
-	 COALESCE(NULLIF(TRIM(w.nama),''),NULLIF(TRIM(m.wali_asuh_nama),'')) AS wali_asuh,
-	 ROW_NUMBER() OVER(PARTITION BY COALESCE(mi.identity_uid,'row:'||m.id) ORDER BY (m.id=l.last_murid_id) DESC,${periodIndependent ? '' : `(m.semester_id=${semester}) DESC,`}s.created_at DESC,m.id DESC) AS position
-	 FROM murid m LEFT JOIN murid_identity_link mi ON mi.murid_id=m.id AND mi.sekolah_id=m.sekolah_id
-	 LEFT JOIN murid_lifecycle l ON l.sekolah_id=m.sekolah_id AND l.identity_key='uid:'||mi.identity_uid
-	 LEFT JOIN kelas c ON c.id=m.kelas_id LEFT JOIN semester s ON s.id=m.semester_id
-	 LEFT JOIN pegawai w ON w.id=m.wali_asuh_pegawai_id AND w.sekolah_id=m.sekolah_id
-	 LEFT JOIN asrama_penempatan p ON p.sekolah_id=m.sekolah_id AND p.identity_uid=mi.identity_uid AND p.selesai IS NULL AND p.mulai<=?
-	 LEFT JOIN asrama_kamar k ON k.id=p.kamar_id LEFT JOIN asrama g ON g.id=k.asrama_id WHERE m.sekolah_id=?
-	), students AS (SELECT * FROM ranked WHERE position=1)`;
+	const source = studentRegistrySource(semester, periodIndependent);
 	const missingClass = `(kelas_id IS NULL OR semester_id<>${semester})`;
-	const passive = `(status<>'aktif' OR review=1 OR kelas_id IS NULL OR kamar_id IS NULL)`;
 	const query = (event.url.searchParams.get('q') ?? '').trim().slice(0, 100);
 	const selectedClass = classes.find(
 		(item) => item.id === Number(event.url.searchParams.get('kelas_id'))
 	);
 	const filter =
 		view === 'pasif'
-			? passive
+			? passiveStudentCondition
 			: view === 'asrama'
 				? `status='aktif' AND review=0 AND kamar_id=${room?.id ?? -1}${ownWards ? ` AND wali_asuh_pegawai_id=${event.locals.user?.pegawaiId ?? -1}` : ''}`
 				: view === 'kelas'
@@ -203,6 +219,7 @@ export async function loadStudentRegistry(event: ServerLoadEvent, requestedView?
 		},
 		registry: {
 			view,
+			schoolId: school,
 			canManage: canManageStudentList(event.locals.user, view),
 			students,
 			candidates,

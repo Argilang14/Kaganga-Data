@@ -409,6 +409,13 @@ try {
 		nama: 'QA Forbidden ' + tag,
 		pengampu_id: null
 	});
+	await assert.rejects(
+		() => formative.load(event(
+			`/asesmen-formatif/formulir-asesmen?murid_id=${foreignStudent}&mapel_id=${otherSubject}`
+		)),
+		(cause) => cause.status === 403
+	);
+	await insert('auth_user_mata_pelajaran', { auth_user_id: account, mata_pelajaran_id: otherSubject });
 	for (const handler of [formative, sumatif]) {
 		await handler.load(
 			event(
@@ -505,7 +512,7 @@ try {
 				{ ...locals, user: { ...user, roles: [role], waliKelasIds: [] } },
 				{ id: thirdStudent, sekolahId: school, kelasId: thirdClass }
 			),
-			true
+			role !== 'waka_kesiswaan'
 		);
 	}
 	const importing = await vite.ssrLoadModule('/src/routes/api/asesmen-sumatif/import/+server.ts');
@@ -641,16 +648,23 @@ try {
 		globalThis.__rolesQaEvent = e;
 		return e;
 	};
-	const created = await managing.actions.create_user(
-		managementEvent({
-			username: 'multi-' + tag,
-			password: 'Qa-' + tag + '!',
-			pegawaiId: accountEmployee,
-			roles: JSON.stringify(['user', 'waka_kurikulum']),
-			mataPelajaranIds: JSON.stringify([mapel]),
-			kelasIds: JSON.stringify([otherClass])
-		})
-	);
+	const teachingMapel = await insert('mata_pelajaran', {
+		kelas_id: otherClass, nama: 'QA Mapel ID ' + tag, jenis: 'wajib'
+	});
+	const assignmentFields = {
+		username: 'multi-' + tag,
+		password: 'Qa-' + tag + '!',
+		pegawaiId: accountEmployee,
+		roles: JSON.stringify(['user', 'waka_kurikulum']),
+		kelasIds: JSON.stringify([otherClass])
+	};
+	const mismatch = await managing.actions.create_user(managementEvent({
+		...assignmentFields, mataPelajaranIds: JSON.stringify([mapel])
+	}));
+	assert.equal(mismatch.status, 400);
+	const created = await managing.actions.create_user(managementEvent({
+		...assignmentFields, mataPelajaranIds: JSON.stringify([teachingMapel])
+	}));
 	assert.ok(created.user?.id, created.message);
 	let createdRow = await one('SELECT * FROM auth_user WHERE id=?', [created.user.id]);
 	assert.deepEqual(JSON.parse(createdRow.roles), ['user', 'waka_kurikulum']);
@@ -661,7 +675,7 @@ try {
 			updatedAt: createdRow.updated_at,
 			username: createdRow.username,
 			roles: JSON.stringify(['user', 'waka_sarpras']),
-			mataPelajaranIds: JSON.stringify([mapel]),
+			mataPelajaranIds: JSON.stringify([teachingMapel]),
 			kelasIds: JSON.stringify([otherClass])
 		})
 	);

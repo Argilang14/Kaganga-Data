@@ -12,30 +12,42 @@ import {
 
 export const GET: RequestHandler = async ({ locals, url }) => {
 	try {
-		const schoolId = requireStudentExchangeAccess(locals);
-		const semesterId = url.searchParams.has('semesterId')
-			? Number(url.searchParams.get('semesterId'))
-			: (await resolveSekolahAcademicContext(schoolId)).activeSemesterId;
+		const passive = url.searchParams.get('scope') === 'pasif';
+		const schoolId = requireStudentExchangeAccess(locals, passive);
+		const academic =
+			passive || !url.searchParams.has('semesterId')
+				? await resolveSekolahAcademicContext(schoolId)
+				: null;
+		const semesterId =
+			!passive && url.searchParams.has('semesterId')
+				? Number(url.searchParams.get('semesterId'))
+				: (academic?.activeSemesterId ??
+					(passive
+						? academic?.tahunAjaranList.find((year) => year.semester.length)?.semester[0]?.id
+						: null));
 		if (!semesterId || !Number.isInteger(semesterId))
 			throw new StudentExchangeError('Pilih semester terlebih dahulu.');
-		const data = await exportStudentExchange({
-			schoolId,
-			semesterId,
-			qrManage: canAttendance(locals.user, 'qr_manage')
-		});
+		const data = await exportStudentExchange(
+			{
+				schoolId,
+				semesterId,
+				qrManage: canAttendance(locals.user, 'qr_manage')
+			},
+			passive
+		);
 		const csv = url.searchParams.get('format') === 'csv';
 		const body = csv
 			? studentExchangeCsv(data.records)
 			: await studentExchangeWorkbook(
 					data.records,
-					`${data.school} | ${data.semester} | ${data.records.length} siswa`
+					`${data.school} | ${passive ? 'Murid Pasif' : data.semester} | ${data.records.length} siswa`
 				);
 		return new Response(body, {
 			headers: {
 				'Content-Type': csv
 					? 'text/csv; charset=utf-8'
 					: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-				'Content-Disposition': `attachment; filename="data-siswa-setara-kaganga.${csv ? 'csv' : 'xlsx'}"`,
+				'Content-Disposition': `attachment; filename="${passive ? 'data-murid-pasif' : 'data-siswa-setara-kaganga'}.${csv ? 'csv' : 'xlsx'}"`,
 				'Cache-Control': 'private, no-store'
 			}
 		});

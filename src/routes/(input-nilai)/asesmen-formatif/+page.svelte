@@ -2,7 +2,6 @@
 	/* eslint-disable svelte/no-navigation-without-resolve -- small URLSearchParams helpers and goto use */
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
-	import { isRestrictedTeacher } from '$lib/access-position';
 	import Icon from '$lib/components/icon.svelte';
 	import { autoSubmit, searchQueryMarker } from '$lib/utils';
 	import { onDestroy } from 'svelte';
@@ -217,9 +216,7 @@
 				title="Pilih mata pelajaran"
 				name="mapel_id"
 				bind:value={selectedMapelValue}
-				disabled={data.mapelList.length === 0 ||
-					(isRestrictedTeacher(page.data.user, page.data.kelasAktif?.id) &&
-						page.data.user?.mataPelajaranId != null)}
+				disabled={data.mapelList.length === 0}
 			>
 				{#if data.mapelList.length === 0}
 					<option value="">Belum ada mata pelajaran</option>

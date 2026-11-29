@@ -1,3 +1,4 @@
+import { assertClassGradeOverviewAccess } from '$lib/server/academic-assessment-access';
 import db from '$lib/server/db';
 import { ensureAsesmenSumatifSchema } from '$lib/server/db/ensure-asesmen-sumatif';
 import {
@@ -111,6 +112,7 @@ export async function load({ parent, url, locals, depends }) {
 	depends('app:nilai-akhir-detail');
 	const meta: PageMeta = { title: 'Rekapitulasi Nilai Akhir Murid' };
 	const { kelasAktif } = await parent();
+	if (kelasAktif?.id) await assertClassGradeOverviewAccess(locals, kelasAktif.id);
 	const sekolahId = locals.sekolah?.id ?? null;
 
 	if (!sekolahId) {

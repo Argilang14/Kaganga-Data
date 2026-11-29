@@ -9,14 +9,7 @@ import {
 import { agamaMapelNames, agamaParentName, pksMapelNames, pksParentName } from '$lib/statics';
 import { and, eq, inArray, or, type SQL } from 'drizzle-orm';
 
-// Pusat cek akses mapel untuk akun tipe "user" (guru mapel).
-// Aturan:
-// 1. ID mapel yang di-assign (auth_user_mata_pelajaran + legacy kolom).
-// 2. Nama mapel yang di-assign (lintas kelas/semester, nama normalized sama).
-// 3. Keluarga nama agama/PKS: varian di-assign → membuka nama induknya.
-// 4. Sub pembelajaran: child (dapodikIndukPembelajaranId) yang terikat ke
-//    pembelajaran induk milik guru (kelas sama) otomatis ikut diakses —
-//    ID dan namanya (nama ikut agar pindah kelas tetap jalan).
+// Akses penilaian per kelas menggunakan ID mapel yang ditugaskan secara langsung.
 
 /** Cek apakah user perlu difilter hanya ke mapel yang di-assign.
  *  - tipe 'user' → selalu filter.
@@ -88,7 +81,7 @@ export async function getAksesMapelUser(
 		where: eq(tableAuthUserMataPelajaran.authUserId, user.id)
 	});
 	const ids = new Set(assigned.map((row) => row.mataPelajaranId));
-	if (user.mataPelajaranId) ids.add(user.mataPelajaranId);
+	if (!ids.size && user.mataPelajaranId) ids.add(user.mataPelajaranId);
 
 	if (!ids.size) return { ids, names: new Set(), rawNames: new Set() };
 
@@ -126,7 +119,7 @@ export async function getAksesMapelUser(
 			target.sekolahId === account?.sekolahId &&
 			assignedClasses.some((row) => row.sekolahId === target.sekolahId && row.id === target.id);
 		if (!matches) return { ids: new Set(), names: new Set(), rawNames: new Set() };
-		intiRows = intiRows.filter((row) => row.kelas?.tahunAjaranId === target.tahunAjaranId);
+		intiRows = intiRows.filter((row) => row.kelasId === target.id);
 		ids.clear();
 		for (const row of intiRows) ids.add(row.id);
 	}
@@ -137,15 +130,11 @@ export async function getAksesMapelUser(
 		names.add(norm(row.nama));
 		rawNames.add((row.nama ?? '').trim());
 		const parent = familyParentName(row.nama);
-		if (parent) names.add(parent);
+		if (parent && !targetKelasId) names.add(parent);
 	}
 
-	// Sub pembelajaran: child terikat ke pembelajaran induk milik guru.
-	// When targetKelasId is given, only expand sub-mapel for that kelas so
-	// names from other kelas don't leak into the filter.
-	const subParents = targetKelasId
-		? intiRows.filter((row) => row.dapodikPembelajaranId && row.kelasId === targetKelasId)
-		: intiRows.filter((row) => row.dapodikPembelajaranId);
+	// Expand Dapodik families only for callers without a class scope.
+	const subParents = targetKelasId ? [] : intiRows.filter((row) => row.dapodikPembelajaranId);
 	const pasangan = subParents.map((row): SQL =>
 		and(
 			eq(tableMataPelajaran.kelasId, row.kelasId),
@@ -182,5 +171,5 @@ export async function bolehAksesMapel(
 	if (!target) return false;
 	if (schoolWideAcademic(user) || user.waliKelasIds?.includes(target.kelasId)) return true;
 	const akses = await getAksesMapelUser(user, target.kelasId);
-	return akses.ids.has(mapel.id) || akses.names.has(norm(mapel.nama));
+	return akses.ids.has(mapel.id);
 }

@@ -16,6 +16,10 @@ export function canManageStudentArchive(user: MuridPermissionUser) {
 	return isFullAccess(user) || hasRole(user, 'operator', 'waka_kurikulum');
 }
 
+export function canPurgeStudent(user: MuridPermissionUser) {
+	return user?.type === 'admin' || hasRole(user, 'waka_kurikulum', 'operator');
+}
+
 export function canAccessStudentList(
 	user: MuridPermissionUser,
 	view: 'semua' | 'kelas' | 'asrama' | 'pasif'

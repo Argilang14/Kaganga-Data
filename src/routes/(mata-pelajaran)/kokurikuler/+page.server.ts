@@ -1,5 +1,5 @@
+import { assertClassGradeOverviewAccess, canManageClassAcademics } from '$lib/server/academic-assessment-access';
 import db from '$lib/server/db';
-import { canManageKelas } from '$lib/server/kelas-manage';
 import { parseKokurikulerRows } from '$lib/kokurikuler-import';
 import { tableKokurikuler } from '$lib/server/db/schema';
 import { profilPelajarPancasilaDimensions, type DimensiProfilLulusanKey } from '$lib/statics';
@@ -45,14 +45,15 @@ async function readImport(request: Request) {
 
 async function importKelasId(cookies: { get(name: string): string | undefined }, locals: App.Locals) {
 	const kelasId = Number(cookies.get(cookieNames.ACTIVE_KELAS_ID));
-	if (!locals.sekolah?.id || !Number.isInteger(kelasId) || !await canManageKelas(locals.user, locals.sekolah.id, kelasId))
+	if (!locals.sekolah?.id || !Number.isInteger(kelasId) || !await canManageClassAcademics(locals.user, locals.sekolah.id, kelasId))
 		return null;
 	return kelasId;
 }
 
-export async function load({ depends, parent }) {
+export async function load({ depends, parent, locals }) {
 	depends('app:kokurikuler');
 	const { kelasAktif } = await parent();
+	if (kelasAktif?.id) await assertClassGradeOverviewAccess(locals, kelasAktif.id);
 	const kelasId = kelasAktif?.id ?? null;
 
 	let kokurikulerRaw: Awaited<ReturnType<typeof db.query.tableKokurikuler.findMany>> = [];
@@ -147,7 +148,7 @@ export const actions = {
 		if (!Number.isInteger(kelasId)) {
 			return fail(400, { fail: 'Kelas tidak valid' });
 		}
-		if (!locals.sekolah?.id || !(await canManageKelas(locals.user, locals.sekolah.id, kelasId)))
+		if (!locals.sekolah?.id || !(await canManageClassAcademics(locals.user, locals.sekolah.id, kelasId)))
 			return fail(403, { fail: 'Anda tidak memiliki izin untuk kelas ini.' });
 
 		if (!dimensi.length) {
@@ -203,7 +204,7 @@ export const actions = {
 		}
 		const kelasId = Number(cookies.get(cookieNames.ACTIVE_KELAS_ID));
 		if (!locals.sekolah?.id || !Number.isInteger(kelasId) ||
-			!(await canManageKelas(locals.user, locals.sekolah.id, kelasId)))
+			!(await canManageClassAcademics(locals.user, locals.sekolah.id, kelasId)))
 			return fail(403, { fail: 'Anda tidak memiliki izin untuk kelas ini.' });
 
 		try {
@@ -251,7 +252,7 @@ export const actions = {
 			return fail(400, { fail: 'Kelas tidak valid' });
 		}
 
-		if (!locals.sekolah?.id || !(await canManageKelas(locals.user, locals.sekolah.id, kelasId)))
+		if (!locals.sekolah?.id || !(await canManageClassAcademics(locals.user, locals.sekolah.id, kelasId)))
 			return fail(403, { fail: 'Anda tidak memiliki izin untuk kelas ini.' });
 
 		if (!dimensi.length) {

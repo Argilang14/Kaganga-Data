@@ -251,7 +251,9 @@ try {
 		alasan: 'Identitas diperiksa pada fixture QA'
 	});
 	assert.equal(result.status, 400, result.body);
-	const reviewPage = await (await get('/murid/semua?view=arsip&perlu_periksa=1&q=Identitas%20QA')).text();
+	const reviewPage = await (
+		await get('/murid/semua?view=arsip&perlu_periksa=1&q=Identitas%20QA')
+	).text();
 	assert.match(reviewPage, /Periksa Identitas/);
 	assert.match(reviewPage, /IDENTITY-QA-3/);
 	result = await post('/murid/semua?view=arsip&/resolveIdentity', {
@@ -376,7 +378,10 @@ try {
 		if (status !== 'arsip')
 			assert.equal(rows.find((row) => row[0] === 'Identitas QA 2')[3], '0009876543');
 	}
-	result = await post('/murid/semua?view=arsip&/updateStatus', { lifecycleIds: archived.id, status: 'aktif' });
+	result = await post('/murid/semua?view=arsip&/updateStatus', {
+		lifecycleIds: archived.id,
+		status: 'aktif'
+	});
 	assert.equal(result.status, 200, result.body);
 	const beforeCount = Number((await db.execute('SELECT count(*) AS n FROM murid')).rows[0].n);
 	result = await post('/murid/form?/save', {
@@ -630,9 +635,14 @@ try {
 		const tableWidth = await page.$eval('.archive-table', (el) => el.getBoundingClientRect().width);
 		await page.click('button[data-review-id]');
 		await page.waitForSelector('dialog[open] form[action="?/resolveIdentity"]');
-		assert.equal(await page.$eval('.archive-table', (el) => el.getBoundingClientRect().width), tableWidth);
+		assert.equal(
+			await page.$eval('.archive-table', (el) => el.getBoundingClientRect().width),
+			tableWidth
+		);
 		assert.ok(await page.$eval('dialog[open]', (el) => el.matches(':modal')));
-		assert.ok(await page.$eval('dialog[open] .modal-box', (el) => el.scrollWidth <= el.clientWidth + 1));
+		assert.ok(
+			await page.$eval('dialog[open] .modal-box', (el) => el.scrollWidth <= el.clientWidth + 1)
+		);
 		await page.$eval('form[action="?/resolveIdentity"]', (el) =>
 			el.scrollIntoView({ block: 'center' })
 		);
@@ -695,7 +705,9 @@ try {
 		status: 'aktif'
 	});
 	assert.equal(result.status, 200, result.body);
-	await page.goto(`${base}/murid/semua?view=arsip&q=Identitas%20QA%203`, { waitUntil: 'networkidle0' });
+	await page.goto(`${base}/murid/semua?view=arsip&q=Identitas%20QA%203`, {
+		waitUntil: 'networkidle0'
+	});
 	await page.click('input[aria-label="Pilih Identitas QA 3"]:not(:disabled)');
 	const statusForm = 'form[action="?/updateStatus"]';
 	const placementForm = 'form[action="?/previewPromotion"]';
@@ -782,253 +794,15 @@ try {
 		protectedBefore,
 		'Nilai, presensi, QR, foto dan data sumber tidak boleh berubah saat arsip/pemulihan'
 	);
-	// Permanent deletion uses the same isolated database; no live student is touched.
-	result = await post('/murid/semua?view=arsip&/previewPurge', { lifecycleIds: sourceLifecycle.id });
-	assert.equal(result.status, 409, result.body);
+	// Permanent deletion is only available from Murid Pasif.
 	result = await post('/murid/semua?view=arsip&/previewPurge', { lifecycleIds: pending.id });
-	assert.equal(result.status, 409, result.body);
-	await db.execute({
-		sql: "UPDATE auth_user SET type='user',permissions='[\"murid_arsip\"]' WHERE id=?",
-		args: [admin.id]
-	});
-	result = await post('/murid/semua?view=arsip&/previewPurge', { lifecycleIds: pending.id });
-	assert.equal(result.status, 403, result.body);
-	result = await post('/murid/semua?view=arsip&/purge', { lifecycleIds: pending.id });
-	assert.equal(result.status, 403, result.body);
-	await db.execute({
-		sql: "UPDATE auth_user SET type='admin',permissions='[]' WHERE id=?",
-		args: [admin.id]
-	});
-	result = await post('/murid/semua?view=arsip&/updateStatus', { lifecycleIds: pending.id, status: 'aktif' });
-	assert.equal(result.status, 200, result.body);
-	result = await post('/murid/semua?view=arsip&/promote', {
-		lifecycleIds: pending.id,
-		targetClassId: Number(target.lastInsertRowid),
-		confirmed: 'true'
-	});
-	assert.equal(result.status, 200, result.body);
-	const toDeleteIds = (
-		await db.execute({
-			sql: 'SELECT murid_id FROM murid_identity_link WHERE sekolah_id=? AND identity_uid=? ORDER BY murid_id',
-			args: [school, links[2].identity_uid]
-		})
-	).rows.map((row) => Number(row.murid_id));
-	assert.equal(toDeleteIds.length, 2);
-	result = await post('/murid/semua?view=arsip&/updateStatus', {
-		lifecycleIds: pending.id,
-		status: 'keluar',
-		tanggalStatus: '2026-10-11',
-		alasan: 'Data salah input QA'
-	});
-	assert.equal(result.status, 200, result.body);
-	await db.execute({
-		sql: 'UPDATE murid_lifecycle SET needs_identity_review=1 WHERE id=?',
-		args: [pending.id]
-	});
-	result = await post('/murid/semua?view=arsip&/previewPurge', { lifecycleIds: pending.id });
-	assert.equal(result.status, 409, result.body);
-	await db.execute({
-		sql: 'UPDATE murid_lifecycle SET needs_identity_review=0 WHERE id=?',
-		args: [pending.id]
-	});
-	await db.execute({
-		sql: 'INSERT INTO asesmen_sumatif(murid_id,mata_pelajaran_id,nilai_akhir,created_at) VALUES(?,?,90,CURRENT_TIMESTAMP)',
-		args: [students[2].id, Number(subject.lastInsertRowid)]
-	});
-	const certificate = await db.execute({
-		sql: "INSERT INTO martikulasi_hasil(sekolah_id,tahun_ajaran_id,kelas_id,murid_id,nomor_sttm,created_at) VALUES(?,?,?,?,'STTM-QA',CURRENT_TIMESTAMP)",
-		args: [school, classRow.tahun_ajaran_id, kelas, students[2].id]
-	});
-	result = await post('/murid/semua?view=arsip&/previewPurge', { lifecycleIds: pending.id });
-	assert.equal(result.status, 200, result.body);
-	let purgePlan = parseActionData(JSON.parse(result.body).data).purgePreview;
-	assert.ok(purgePlan.blockers.some((item) => item.includes('STTM')));
-	result = await post('/murid/semua?view=arsip&/purge', {
-		lifecycleIds: pending.id,
-		fingerprint: purgePlan.fingerprint,
-		confirmName: students[2].nama,
-		purgeAck: 'true',
-		alasan: 'QA'
-	});
-	assert.equal(result.status, 409, result.body);
-	await db.execute({
-		sql: 'DELETE FROM martikulasi_hasil WHERE id=?',
-		args: [Number(certificate.lastInsertRowid)]
-	});
-	const attachment = await db.execute({
-		sql: "INSERT INTO document_attachment(sekolah_id,entity_type,entity_id,entity_label_snapshot,category,original_name,stored_path,mime_type,size_bytes,sha256,created_at) VALUES(?,'murid',?,?,'ijazah','QA.pdf','qa/permanent-delete.pdf','application/pdf',1,?,CURRENT_TIMESTAMP)",
-		args: [school, String(students[2].id), students[2].nama, 'a'.repeat(64)]
-	});
-	result = await post('/murid/semua?view=arsip&/previewPurge', { lifecycleIds: pending.id });
-	purgePlan = parseActionData(JSON.parse(result.body).data).purgePreview;
-	assert.ok(purgePlan.blockers.some((item) => item.includes('lampiran')));
-	await db.execute({
-		sql: 'DELETE FROM document_attachment WHERE id=?',
-		args: [Number(attachment.lastInsertRowid)]
-	});
-	const examSession = await db.execute({
-		sql: "INSERT INTO ujian_session(sekolah_id,tahun_ajaran_id,semester_id,nama,created_at) VALUES(?,?,?,'Snapshot Purge QA',CURRENT_TIMESTAMP)",
-		args: [school, classRow.tahun_ajaran_id, semester]
-	});
-	const examCard = await db.execute({
-		sql: "INSERT INTO ujian_peserta(session_id,murid_id,murid_nama_snapshot,nomor_peserta,created_at) VALUES(?,?,?,'12345001',CURRENT_TIMESTAMP)",
-		args: [Number(examSession.lastInsertRowid), students[2].id, students[2].nama]
-	});
-	result = await post('/murid/semua?view=arsip&/previewPurge', { lifecycleIds: pending.id });
-	purgePlan = parseActionData(JSON.parse(result.body).data).purgePreview;
-	assert.equal(purgePlan.blockers.length, 0);
-	assert.equal(purgePlan.periods, 2);
-	assert.ok(
-		purgePlan.dependencies.some(
-			(item) => item.table === 'asesmen_sumatif' && item.effect === 'hapus'
-		)
-	);
-	assert.ok(
-		purgePlan.dependencies.some(
-			(item) => item.table === 'ujian_peserta' && item.effect === 'dipertahankan'
-		)
-	);
-	result = await post('/murid/semua?view=arsip&/purge', {
-		lifecycleIds: pending.id,
-		fingerprint: purgePlan.fingerprint,
-		confirmName: 'Nama salah',
-		purgeAck: 'true',
-		alasan: 'QA'
-	});
-	assert.equal(result.status, 409, result.body);
-	await db.execute({
-		sql: 'UPDATE asesmen_sumatif SET nilai_akhir=91 WHERE murid_id=?',
-		args: [students[2].id]
-	});
-	result = await post('/murid/semua?view=arsip&/purge', {
-		lifecycleIds: pending.id,
-		fingerprint: purgePlan.fingerprint,
-		confirmName: students[2].nama,
-		purgeAck: 'true',
-		alasan: 'QA'
-	});
-	assert.equal(result.status, 409, result.body);
-	for (const width of [1366, 768, 390, 320]) {
-		await page.setViewport({ width, height: 900 });
-		await page.goto(`${base}/murid/semua?view=arsip&q=Identitas%20QA%203`, { waitUntil: 'networkidle0' });
-		// The archive row has one permanent-delete command; its preview is a separate modal form.
-		await page.click(`button[data-purge-id="${pending.id}"]`);
-		await page.waitForSelector('dialog[open] form[action="?/previewPurge"]');
-		await page.click('dialog[open] form[action="?/previewPurge"] button[type="submit"]');
-		await page.waitForSelector('dialog[open] form[action="?/purge"]');
-		assert.ok(
-			await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1),
-			`Purge overflow ${width}`
-		);
-		assert.equal(
-			await page.$eval(
-				'dialog[open] form[action="?/purge"] button[type="submit"]',
-				(button) => button.disabled
-			),
-			true
-		);
-		await page.evaluate(async () => {
-			await Promise.all(
-				(document.querySelector('dialog[open]')?.getAnimations({ subtree: true }) ?? [])
-					.filter((animation) => animation.effect?.getComputedTiming().iterations !== Infinity)
-					.map((animation) => animation.finished.catch(() => {}))
-			);
-		});
-		await page.screenshot({
-			path: path.join(folder, `purge-preview-${width}.png`),
-			fullPage: true
-		});
-		if (width !== 320) await page.click('dialog[open] button[aria-label="Tutup"]');
-	}
-	const deleteForm = 'dialog[open] form[action="?/purge"]';
-	await page.type(`${deleteForm} input[name="confirmName"]`, students[2].nama);
-	await page.type(
-		`${deleteForm} textarea[name="alasan"]`,
-		'Hapus data uji yang salah input setelah backup otomatis'
-	);
-	await page.click(`${deleteForm} input[name="purgeAck"]`);
-	await page.click(`${deleteForm} button[type="submit"]`);
-	await page.waitForFunction(() => !document.querySelector('dialog[open]'));
-	assert.equal(
-		(await db.execute({ sql: 'SELECT id FROM murid WHERE id IN (?,?)', args: toDeleteIds })).rows
-			.length,
-		0
-	);
-	assert.equal(
-		(await db.execute({ sql: 'SELECT id FROM murid_lifecycle WHERE id=?', args: [pending.id] }))
-			.rows.length,
-		0
-	);
-	assert.equal(
-		(
-			await db.execute({
-				sql: 'SELECT id FROM asesmen_sumatif WHERE murid_id=?',
-				args: [students[2].id]
-			})
-		).rows.length,
-		0
-	);
-	const snapshot = (
-		await db.execute({
-			sql: 'SELECT * FROM ujian_peserta WHERE id=?',
-			args: [Number(examCard.lastInsertRowid)]
-		})
-	).rows[0];
-	assert.equal(snapshot.murid_id, null);
-	assert.equal(snapshot.murid_nama_snapshot, students[2].nama);
-	const purgeAudit = (
-		await db.execute({
-			sql: "SELECT after_data FROM audit_log WHERE entity_type='murid_permanent' AND entity_id=? ORDER BY id DESC LIMIT 1",
-			args: [String(pending.id)]
-		})
-	).rows[0];
-	const backupFile = JSON.parse(purgeAudit.after_data).backupFile;
-	const purgeBackup = createClient({ url: `file:${path.join(folder, backupFile)}` });
-	assert.equal(
-		(
-			await purgeBackup.execute({
-				sql: 'SELECT id FROM murid WHERE id IN (?,?)',
-				args: toDeleteIds
-			})
-		).rows.length,
-		2
-	);
-	purgeBackup.close();
-	const legacySnapshot = (
-		await db.execute({
-			sql: "SELECT id,nama_snapshot FROM murid_lifecycle WHERE sekolah_id=? AND identity_key='nisn:00000000'",
-			args: [school]
-		})
-	).rows[0];
-	assert.ok(legacySnapshot);
-	result = await post('/murid/semua?view=arsip&/previewPurge', { lifecycleIds: legacySnapshot.id });
-	assert.equal(result.status, 200, result.body);
-	const legacyPlan = parseActionData(JSON.parse(result.body).data).purgePreview;
-	assert.equal(legacyPlan.periods, 0);
-	assert.equal(legacyPlan.blockers.length, 0);
-	result = await post('/murid/semua?view=arsip&/purge', {
-		lifecycleIds: legacySnapshot.id,
-		fingerprint: legacyPlan.fingerprint,
-		confirmName: legacySnapshot.nama_snapshot,
-		purgeAck: 'true',
-		alasan: 'QA pembersihan snapshot lama yang sudah terlepas dari murid aktif'
-	});
-	assert.equal(result.status, 200, result.body);
-	assert.equal(
-		(
-			await db.execute({
-				sql: 'SELECT id FROM murid_lifecycle WHERE id=?',
-				args: [legacySnapshot.id]
-			})
-		).rows.length,
-		0
-	);
+	assert.equal(result.status, 404, result.body);
 	assert.deepEqual(await protectedData(), protectedBefore);
 	assert.equal((await db.execute('PRAGMA foreign_key_check')).rows.length, 0);
 	assert.deepEqual(errors, []);
 	await writeFile(path.join(folder, 'server.log'), output);
 	console.log(
-		'PASS migration/review evidence, single-only admin recovery, stale identity rejection, corrupt shared UID rollback, single/bulk archive, restore, transactional import rollback, promotion, stable UID after NISN edit, leading zero export, duplicate rejection, admin-only permanent purge with verified backup, protected STTM/attachments, retained exam snapshots, SQLite and desktop/mobile UI.'
+		'PASS migration/review evidence, single-only admin recovery, stale identity rejection, corrupt shared UID rollback, single/bulk archive, restore, transactional import rollback, promotion, stable UID after NISN edit, leading zero export, duplicate rejection, purge unavailable from the archive, SQLite and desktop/mobile UI.'
 	);
 	console.log('QA artifacts:', folder);
 } catch (error) {

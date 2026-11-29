@@ -1,3 +1,4 @@
+import { assertClassGradeOverviewAccess } from '$lib/server/academic-assessment-access';
 import db from '$lib/server/db';
 import { ensureAsesmenEkstrakurikulerSchema } from '$lib/server/db/ensure-asesmen-ekstrakurikuler';
 import {
@@ -51,9 +52,10 @@ function mapNilaiRecords(records: NilaiRecord[]) {
 	return nilaiByMurid;
 }
 
-export async function load({ parent, url, depends }) {
+export async function load({ parent, url, depends, locals }) {
 	depends('app:nilai-ekstrakurikuler');
 	const { kelasAktif } = await parent();
+	if (kelasAktif?.id) await assertClassGradeOverviewAccess(locals, kelasAktif.id);
 	const meta: PageMeta = { title: 'Nilai Ekstrakurikuler' };
 
 	if (!kelasAktif?.id) {

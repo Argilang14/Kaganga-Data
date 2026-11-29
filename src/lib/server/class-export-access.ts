@@ -10,7 +10,7 @@ export async function canAccessExportClass(
 	user: App.Locals['user'],
 	sekolahId: number,
 	kelasId: number,
-	{ includeHomeroom = true, schoolWide = true, includeGuardians = true } = {}
+	{ includeHomeroom = true, schoolWide = true, includeGuardians = true, includeLegacyTeaching = false } = {}
 ) {
 	if (!user || !Number.isSafeInteger(kelasId) || kelasId <= 0) return false;
 	const kelas = await db.query.tableKelas.findFirst({
@@ -19,7 +19,7 @@ export async function canAccessExportClass(
 	});
 	if (!kelas) return false;
 	let assigned = false;
-	if (user.type === 'wali_kelas') {
+	if (user.type === 'wali_kelas' && !includeLegacyTeaching) {
 		assigned = await canLegacyWaliKelasAccess(user, sekolahId, kelasId);
 	} else if (hasRole(user, 'user')) {
 		const records = await db.query.tableAuthUserKelas.findMany({

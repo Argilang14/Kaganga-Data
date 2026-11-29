@@ -1,11 +1,11 @@
 import db from '$lib/server/db/index.js';
 import { normMapelName } from '$lib/server/dapodik';
 import { opsiMapelDapodik } from '$lib/server/dapodik-mapel-options';
-import { canManageKelas } from '$lib/server/kelas-manage';
+import { canManageClassAcademics } from '$lib/server/academic-assessment-access';
 import { tableDapodikPembelajaran, tableMataPelajaran } from '$lib/server/db/schema.js';
 import { agamaMapelNames, pksMapelNames } from '$lib/statics';
 import { unflattenFormData } from '$lib/utils';
-import { fail } from '@sveltejs/kit';
+import { error, fail } from '@sveltejs/kit';
 import { and, eq, inArray } from 'drizzle-orm';
 
 const AGAMA_MAPEL_NAME_SET = new Set<string>(agamaMapelNames);
@@ -24,6 +24,8 @@ function isValidJenis(value: string): value is (typeof JENIS_VALUES)[number] {
 
 export async function load({ parent, locals }) {
 	const { mapel } = await parent();
+	if (!locals.sekolah || !(await canManageClassAcademics(locals.user, locals.sekolah.id, mapel.kelasId)))
+		error(403, 'Kelas berada di luar penugasan pengelolaan mapel.');
 	const { dapodikMapelList, indukList } = await opsiMapelDapodik(mapel.kelasId, locals.sekolah);
 	return {
 		meta: { title: `Edit Mata Pelajaran - ${mapel.nama}` },
@@ -62,7 +64,7 @@ export const actions = {
 		if (!existing || existing.kelas.sekolahId !== sekolahId) {
 			return fail(404, { fail: 'Data mata pelajaran tidak ditemukan.' });
 		}
-		if (!(await canManageKelas(locals.user, sekolahId, existing.kelasId)))
+		if (!(await canManageClassAcademics(locals.user, sekolahId, existing.kelasId)))
 			return fail(403, { fail: 'Anda tidak memiliki izin untuk mengubah mapel kelas ini.' });
 
 		const kkmValue = formMapel.kkm ? Number(formMapel.kkm) : Number.NaN;

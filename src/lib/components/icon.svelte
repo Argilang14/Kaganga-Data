@@ -1,24 +1,19 @@
 <script lang="ts">
 	let { name, class: classes }: { name: IconName; class?: string } = $props();
 
-	const iconModules = {
-		...import.meta.glob('../icons/*.svg', {
-			query: '?raw',
-			eager: true
-		}),
-		...import.meta.glob('/src/lib/icons/*.svg', {
-			query: '?raw',
-			eager: true
-		})
-	} as Record<string, { default: string }>;
+	const iconModules = import.meta.glob<string>('../icons/*.svg', {
+		query: '?raw',
+		import: 'default',
+		eager: true
+	});
 
 	const iconMap = (() => {
 		const map = {} as Record<IconName, string | undefined>;
-		for (const [path, mod] of Object.entries(iconModules)) {
+		for (const [path, svg] of Object.entries(iconModules)) {
 			const normalized = path.replace(/\\/g, '/');
 			const match = normalized.match(/([^/]+)\.svg$/);
 			if (match) {
-				map[match[1] as IconName] = mod.default;
+				map[match[1] as IconName] = svg;
 			}
 		}
 		return map;

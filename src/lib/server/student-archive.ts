@@ -1,7 +1,7 @@
 import { writeAuditLog } from '$lib/server/audit-log';
 import { isAuthorizedUser } from '../../routes/pengguna/permissions';
 import { hasSchoolWideOperationalAccess } from '$lib/access-position';
-import { canManageStudentArchive } from '$lib/murid-permissions';
+import { canManageStudentArchive, canPurgeStudent } from '$lib/murid-permissions';
 import db, { databaseUrl } from '$lib/server/db';
 import path from 'node:path';
 import { createConsistentDatabaseBackup } from '$lib/server/db/database-safety';
@@ -378,16 +378,28 @@ export const loadStudentArchive = async ({ locals, url, depends }: ServerLoadEve
 	};
 };
 
-export const studentArchiveActions: Actions = {
+function purgeSchool(locals: App.Locals) {
+	if (!canPurgeStudent(locals.user)) return null;
+	const school = locals.sekolah?.id;
+	return school && (locals.user?.type === 'admin' || locals.user?.sekolahId === school)
+		? school
+		: null;
+}
+
+export const passivePurgeActions: Actions = {
 	previewPurge: async ({ request, locals }) => {
+		const sekolahId = purgeSchool(locals);
+		if (!sekolahId)
+			return fail(403, {
+				fail: 'Penghapusan permanen tidak diizinkan untuk akun atau sekolah ini.'
+			});
 		await ensureDataGovernanceSchema();
-		const sekolahId = requireAccess(locals);
-		if (locals.user?.type !== 'admin')
-			return fail(403, { fail: 'Hapus permanen hanya untuk admin.' });
 		const ids = parseIds(await request.formData());
-		if (ids.length !== 1) return fail(400, { fail: 'Pilih tepat satu arsip murid.' });
+		if (ids.length !== 1) return fail(400, { fail: 'Pilih satu murid.' });
 		try {
-			const purgePreview = await db.transaction((tx) => loadMuridPurgePlan(tx, sekolahId, ids[0]));
+			const purgePreview = await db.transaction((tx) =>
+				loadMuridPurgePlan(tx, sekolahId, ids[0], 'passive')
+			);
 			return { purgePreview };
 		} catch (cause) {
 			if (isHttpError(cause)) return fail(cause.status, { fail: cause.body.message });
@@ -396,24 +408,24 @@ export const studentArchiveActions: Actions = {
 		}
 	},
 	purge: async ({ request, locals }) => {
+		const sekolahId = purgeSchool(locals);
+		if (!sekolahId)
+			return fail(403, {
+				fail: 'Penghapusan permanen tidak diizinkan untuk akun atau sekolah ini.'
+			});
 		await ensureDataGovernanceSchema();
-		const sekolahId = requireAccess(locals);
-		if (locals.user?.type !== 'admin')
-			return fail(403, { fail: 'Hapus permanen hanya untuk admin.' });
 		const form = await request.formData();
 		const ids = parseIds(form);
-		const reason = String(form.get('alasan') ?? '').trim();
-		if (ids.length !== 1 || form.get('purgeAck') !== 'true' || !reason || reason.length > 500)
-			return fail(400, { fail: 'Pratinjau, alasan dan konfirmasi penghapusan wajib diisi.' });
+		if (ids.length !== 1) return fail(400, { fail: 'Pilih satu murid.' });
 		if (!databaseUrl.startsWith('file:'))
 			return fail(409, { fail: 'Backup wajib; penghapusan hanya tersedia untuk SQLite lokal.' });
 		try {
-			const before = await db.transaction((tx) => loadMuridPurgePlan(tx, sekolahId, ids[0]));
+			const before = await db.transaction((tx) =>
+				loadMuridPurgePlan(tx, sekolahId, ids[0], 'passive')
+			);
 			if (before.blockers.length) return fail(409, { fail: before.blockers.join(' ') });
-			if (form.get('fingerprint') !== before.fingerprint || form.get('confirmName') !== before.nama)
-				return fail(409, {
-					fail: 'Ketik nama persis seperti pratinjau. Jika data berubah, buat pratinjau baru.'
-				});
+			if (before.hasPlacement && form.get('placementFingerprint') !== before.fingerprint)
+				return { placementWarning: { nama: before.nama, fingerprint: before.fingerprint } };
 			let backupPath: string;
 			try {
 				backupPath = await createConsistentDatabaseBackup({
@@ -425,7 +437,9 @@ export const studentArchiveActions: Actions = {
 				return fail(500, { fail: 'Backup database gagal; tidak ada data murid yang dihapus.' });
 			}
 			await db.transaction(async (tx) => {
-				const current = await loadMuridPurgePlan(tx, sekolahId, ids[0]);
+				const current = await loadMuridPurgePlan(tx, sekolahId, ids[0], 'passive');
+				if (current.blockers.length)
+					throw new MuridIdentityConflictError(current.blockers.join(' '));
 				if (current.fingerprint !== before.fingerprint)
 					throw new MuridIdentityConflictError(
 						'Data berubah saat backup. Buat pratinjau baru; tidak ada penghapusan.'
@@ -441,7 +455,7 @@ export const studentArchiveActions: Actions = {
 						summary: `Hapus permanen ${current.nama} (${current.ids.length} data periode).`,
 						before: current,
 						after: {
-							alasan: reason,
+							placementConfirmed: before.hasPlacement,
 							backupFile: path.basename(backupPath),
 							photoFilesRetained: true
 						}
@@ -450,7 +464,7 @@ export const studentArchiveActions: Actions = {
 				);
 			});
 			return {
-				message: `Arsip ${before.nama} dihapus permanen. Backup database berhasil dibuat.`,
+				message: `Data ${before.nama} dihapus permanen. Backup database berhasil dibuat.`,
 				backupFile: path.basename(backupPath),
 				purgedLifecycleId: before.lifecycleId
 			};
@@ -459,7 +473,10 @@ export const studentArchiveActions: Actions = {
 			if (cause instanceof MuridIdentityConflictError) return fail(409, { fail: cause.message });
 			throw cause;
 		}
-	},
+	}
+};
+
+export const studentArchiveActions: Actions = {
 	updateStatus: async ({ request, locals }) => {
 		await ensureDormitorySchema();
 		const sekolahId = requireAccess(locals);

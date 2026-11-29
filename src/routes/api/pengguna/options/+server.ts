@@ -43,7 +43,7 @@ export async function GET({ locals, url }) {
 			)
 			.orderBy(asc(tablePegawai.nama)),
 		db
-			.selectDistinct({ id: tableMataPelajaran.id, nama: tableMataPelajaran.nama })
+			.selectDistinct({ id: tableMataPelajaran.id, nama: tableMataPelajaran.nama, kelasId: tableMataPelajaran.kelasId })
 			.from(tableMataPelajaran)
 			.innerJoin(tableKelas, eq(tableMataPelajaran.kelasId, tableKelas.id))
 			.where(eq(tableKelas.sekolahId, sekolahId))

@@ -1,3 +1,5 @@
+import { canPrintDocument } from '$lib/role-menu-access';
+import { isHomeroomTeacher } from '$lib/homeroom-access';
 import { assertHomeroomDocumentAccess } from '$lib/server/route-utils';
 import { error } from '@sveltejs/kit';
 import { asc, and, eq } from 'drizzle-orm';
@@ -143,6 +145,8 @@ export function raporSubjectApplies(name: string, agama: string | null | undefin
 }
 
 export async function getRaporPreviewPayload({ locals, url }: RaporContext) {
+	if (!isHomeroomTeacher(locals.user) && !canPrintDocument(locals.user, 'rapor'))
+		error(403, 'Akun ini tidak memiliki akses rapor akademik.');
 	const sekolah = locals.sekolah;
 	if (!sekolah?.id) {
 		throw error(404, 'Sekolah tidak ditemukan.');

@@ -1,3 +1,4 @@
+import { canManageClassAcademics } from '$lib/server/academic-assessment-access';
 import db from '$lib/server/db';
 import {
 	tableEkstrakurikuler,
@@ -24,6 +25,9 @@ export async function POST({ request, locals }) {
 		if (!Number.isInteger(ekstrakurikulerId) || !Number.isInteger(kelasId)) {
 			throw error(400, 'ID tidak valid');
 		}
+		if (!(await canManageClassAcademics(locals.user, locals.sekolah.id, kelasId)))
+			return Response.json({ success: false, message: 'Kelas berada di luar penugasan.' }, { status: 403 });
+
 
 		const ekstrakurikuler = await db.query.tableEkstrakurikuler.findFirst({
 			where: eq(tableEkstrakurikuler.id, ekstrakurikulerId)

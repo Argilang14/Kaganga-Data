@@ -1,7 +1,7 @@
 import { permissionAppliesToUser } from '../routes/pengguna/permissions.ts';
 import { roleGrants } from './role-policy.ts';
 import { isFullAccess } from './user-role.ts';
-import { isHomeroomTeacher } from './homeroom-access.ts';
+import { isHomeroomAcademicMenu, isHomeroomTeacher } from './homeroom-access.ts';
 import { classMonitoringCapabilities } from './class-monitoring.ts';
 import { canUsePengasuhan } from './pengasuhan.ts';
 import { canUseStudentProfile } from './murid-profile.ts';
@@ -54,6 +54,7 @@ export function hasMenuPermission(user: MenuAccessUser, permission: string) {
 	return (
 		unrestricted(user) ||
 		roleGrants(user, permission) ||
+		(isHomeroomTeacher(user) && isHomeroomAcademicMenu(permission)) ||
 		(!!user &&
 			permissionAppliesToUser(user, permission) &&
 			user.permissions?.includes(permission) === true)
@@ -173,6 +174,8 @@ const rules: [string, string[]][] = [
 	['/api/pegawai-document', ['menu_profil']],
 	['/api/keasramaan', ['keasramaan_lihat']],
 	['/api/asesmen-keasramaan', ['keasramaan_input']],
+	['/api/asesmen-kokurikuler', ['menu_kokurikuler']],
+	['/api/nilai-ekstrakurikuler', ['menu_ekstrakurikuler']],
 	['/api/asesmen-sumatif', ['menu_nilai_intrakurikuler']],
 	['/api/assigned-mapel', ['menu_intrakurikuler']],
 	['/api/leger-metadata', ['rapor_manage']],

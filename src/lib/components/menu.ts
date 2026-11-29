@@ -36,12 +36,6 @@ export const appMenuItems: MenuItem[] = [
 			{
 				title: 'Riwayat Pertumbuhan',
 				path: '/riwayat-pertumbuhan'
-			},
-			{
-				title: 'Riwayat Rapor',
-				path: '/murid/arsip/rapor',
-				permission: 'rapor_arsip_lihat',
-				tags: ['rapor final', 'arsip pendidikan', 'revisi rapor']
 			}
 		]
 	},

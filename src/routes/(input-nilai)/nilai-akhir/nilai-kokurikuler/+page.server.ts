@@ -1,3 +1,4 @@
+import { assertClassGradeOverviewAccess } from '$lib/server/academic-assessment-access';
 import db from '$lib/server/db';
 import { ensureAsesmenKokurikulerSchema } from '$lib/server/db/ensure-asesmen-kokurikuler';
 import { tableAsesmenKokurikuler, tableKokurikuler, tableMurid } from '$lib/server/db/schema';
@@ -15,6 +16,7 @@ export const load: PageServerLoad = async ({ parent, url, locals, depends }) => 
 	depends('app:nilai-akhir-kokurikuler');
 	const meta: PageMeta = { title: 'Nilai Kokurikuler' };
 	const { kelasAktif } = await parent();
+	if (kelasAktif?.id) await assertClassGradeOverviewAccess(locals, kelasAktif.id);
 
 	const sekolahId = locals.sekolah?.id ?? null;
 	if (!sekolahId) throw error(401, 'Sekolah aktif tidak ditemukan');

@@ -23,7 +23,7 @@
 		status: string;
 		waliKelasIds?: number[];
 	};
-	type MapelOption = { id: number; nama: string };
+	type MapelOption = { id: number; nama: string; kelasId: number };
 	type KelasOption = {
 		id: number;
 		nama: string;
@@ -87,16 +87,14 @@
 	let selectedPegawai = $derived(
 		filteredPegawai.find((pegawai) => pegawai.id === Number(pegawaiId)) ?? null
 	);
-	let uniqueMataPelajaran = $derived.by(() => {
-		const unique = new Map<string, MapelOption & { ids: number[] }>();
-		for (const mapel of mataPelajaran) {
-			const key = mapel.nama.trim().toLowerCase();
-			const group = unique.get(key);
-			if (group) group.ids.push(mapel.id);
-			else unique.set(key, { ...mapel, ids: [mapel.id] });
-		}
-		return [...unique.values()];
-	});
+	const classById = $derived(new Map(kelasList.map((kelas) => [kelas.id, kelas])));
+	const visibleMapel = $derived(mataPelajaran.filter((mapel) => kelasIds.has(mapel.kelasId) || mataPelajaranIds.has(mapel.id)));
+	const classesWithoutMapel = $derived([...kelasIds].filter((kelasId) =>
+		!mataPelajaran.some((mapel) => mapel.kelasId === kelasId && mataPelajaranIds.has(mapel.id))
+	));
+	const mapelOutsideClasses = $derived(mataPelajaran.filter((mapel) =>
+		mataPelajaranIds.has(mapel.id) && !kelasIds.has(mapel.kelasId)
+	));
 	let isValid = $derived(
 		!!selectedPegawai &&
 			username.trim().length >= 3 &&
@@ -199,12 +197,12 @@
 		else next.add(id);
 		return next;
 	}
-	function toggleMapel(mapel: MapelOption & { ids: number[] }) {
-		const next = new Set(mataPelajaranIds);
-		if (mapel.ids.some((id) => next.has(id))) {
-			for (const id of mapel.ids) next.delete(id);
-		} else next.add(mapel.id);
-		mataPelajaranIds = next;
+	function toggleKelas(id: number) {
+		kelasIds = toggle(kelasIds, id);
+		if (!kelasIds.has(id)) {
+			const classMapelIds = new Set(mataPelajaran.filter((mapel) => mapel.kelasId === id).map((mapel) => mapel.id));
+			mataPelajaranIds = new Set([...mataPelajaranIds].filter((mapelId) => !classMapelIds.has(mapelId)));
+		}
 	}
 
 	function close() {
@@ -336,36 +334,6 @@
 				{#if roles.includes('user')}
 					<div class="grid gap-3 sm:grid-cols-2">
 						<fieldset class="fieldset">
-							<legend class="fieldset-legend">Mata Pelajaran</legend>
-							<details id="user-mapel-options" class="w-full rounded-lg border border-base-300">
-								<summary class="select bg-base-200 flex w-full cursor-pointer items-center">
-									{uniqueMataPelajaran.filter((mapel) =>
-										mapel.ids.some((id) => mataPelajaranIds.has(id))
-									).length || 'Pilih'} mata pelajaran
-								</summary>
-								<div class="bg-base-100 max-h-52 w-full overflow-y-auto p-2">
-									{#each uniqueMataPelajaran as mapel (mapel.id)}
-										<label
-											class="hover:bg-base-200 flex cursor-pointer items-center gap-2 rounded p-2"
-										>
-											<input
-												class="checkbox checkbox-sm"
-												type="checkbox"
-												aria-label={`Mata pelajaran ${mapel.nama}`}
-												checked={mapel.ids.some((id) => mataPelajaranIds.has(id))}
-												onchange={() => toggleMapel(mapel)}
-												disabled={loadingOptions || saving}
-											/>
-											<span>{mapel.nama}</span>
-										</label>
-									{:else}
-										<p class="p-2 text-sm opacity-60">Belum ada mata pelajaran</p>
-									{/each}
-								</div>
-							</details>
-						</fieldset>
-
-						<fieldset class="fieldset">
 							<legend class="fieldset-legend">Kelas Mengajar</legend>
 							<details id="user-kelas-options" class="w-full rounded-lg border border-base-300">
 								<summary class="select bg-base-200 flex w-full cursor-pointer items-center">
@@ -381,7 +349,7 @@
 												type="checkbox"
 												aria-label={`Kelas ${kelas.nama} ${kelas.id}`}
 												checked={kelasIds.has(kelas.id)}
-												onchange={() => (kelasIds = toggle(kelasIds, kelas.id))}
+												onchange={() => toggleKelas(kelas.id)}
 												disabled={loadingOptions || saving}
 											/>
 											<span
@@ -396,7 +364,46 @@
 								</div>
 							</details>
 						</fieldset>
+						<fieldset class="fieldset">
+							<legend class="fieldset-legend">Mata Pelajaran</legend>
+							<details id="user-mapel-options" class="w-full rounded-lg border border-base-300">
+								<summary class="select bg-base-200 flex w-full cursor-pointer items-center">
+									{mataPelajaranIds.size || 'Pilih'} mata pelajaran
+								</summary>
+								<div class="bg-base-100 max-h-52 w-full overflow-y-auto p-2">
+									{#each visibleMapel as mapel (mapel.id)}
+										<label
+											class="hover:bg-base-200 flex cursor-pointer items-center gap-2 rounded p-2"
+										>
+											<input
+												class="checkbox checkbox-sm"
+												type="checkbox"
+												aria-label={`Mata pelajaran ${mapel.nama}`}
+												checked={mataPelajaranIds.has(mapel.id)}
+												onchange={() => (mataPelajaranIds = toggle(mataPelajaranIds, mapel.id))}
+												disabled={loadingOptions || saving}
+											/>
+											<span>{mapel.nama} · {classById.get(mapel.kelasId)?.nama} · {classById.get(mapel.kelasId)?.tahunAjaran} {classById.get(mapel.kelasId)?.semester === 'genap' ? 'Genap' : 'Ganjil'}</span>
+										</label>
+									{:else}
+										<p class="p-2 text-sm opacity-60">{kelasIds.size ? 'Belum ada mata pelajaran di kelas pilihan' : 'Pilih kelas mengajar terlebih dahulu'}</p>
+									{/each}
+								</div>
+							</details>
+						</fieldset>
+
 					</div>
+					{#if !loadingOptions && (classesWithoutMapel.length || mapelOutsideClasses.length)}
+						<p class="text-warning text-sm">
+							{#if classesWithoutMapel.length}
+								Kelas tanpa mapel: {classesWithoutMapel.map((id) => classById.get(id)?.nama ?? id).join(', ')}.
+							{/if}
+							{#if mapelOutsideClasses.length}
+								Tinjau mapel di luar kelas pilihan: {mapelOutsideClasses.map((mapel) => mapel.nama).join(', ')}.
+							{/if}
+							Pilih pasangan kelas dan mapel sesuai penugasan.
+						</p>
+					{/if}
 				{/if}
 
 				<fieldset class="fieldset">

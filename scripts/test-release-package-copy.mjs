@@ -197,7 +197,7 @@ for (const [index, scenario] of ['fresh', 'upgrade'].entries()) {
 			for (const route of [
 				'/',
 				'/pegawai',
-				...(['2.3.1', '2.3.2', '2.3.3', '2.3.4', '2.3.5'].includes(version)
+				...(['2.3.1', '2.3.2', '2.3.3', '2.3.4', '2.3.5', '2.3.6'].includes(version)
 					? [
 							'/asrama/gedung',
 							'/asrama/kamar',
@@ -209,7 +209,7 @@ for (const [index, scenario] of ['fresh', 'upgrade'].entries()) {
 							'/murid/arsip/rapor?jenis=martikulasi&periode=ras'
 						]
 					: []),
-				...(['2.3.2', '2.3.3', '2.3.4', '2.3.5'].includes(version)
+				...(['2.3.2', '2.3.3', '2.3.4', '2.3.5', '2.3.6'].includes(version)
 					? [
 							'/murid/semua',
 							'/murid/pasif',
@@ -228,10 +228,13 @@ for (const [index, scenario] of ['fresh', 'upgrade'].entries()) {
 				'/ujian',
 				'/cetak?dokumen=kartu-ujian',
 				'/cetak?dokumen=kartu-ujian-meja',
-				...(['2.3.4', '2.3.5'].includes(version)
+				...(['2.3.4', '2.3.5', '2.3.6'].includes(version)
 					? ['/cetak?dokumen=daftar-wali-asuh', '/api/pdf/daftar-wali-asuh']
 					: []),
 				'/asesmen-martikulasi',
+				...(version === '2.3.6'
+					? ['/intrakurikuler', '/asesmen-formatif', '/asesmen-sumatif', '/nilai-akhir']
+					: []),
 				'/jurnal-mengajar',
 				'/berkas',
 				'/persetujuan',
@@ -247,7 +250,28 @@ for (const [index, scenario] of ['fresh', 'upgrade'].entries()) {
 				const response = await fetch(base + route, { headers, redirect: 'manual' });
 				assert.equal(response.status, 200, `Paket upgrade ${route}`);
 			}
-			if (['2.3.3', '2.3.4', '2.3.5'].includes(version)) {
+			if (version === '2.3.6') {
+				const activeClass = (await client.execute(
+					`SELECT k.id,k.sekolah_id FROM kelas k
+					 JOIN semester s ON s.id=k.semester_id JOIN tahun_ajaran t ON t.id=s.tahun_ajaran_id
+					 WHERE s.is_aktif=1 AND t.is_aktif=1 ORDER BY k.id LIMIT 1`
+				)).rows[0];
+				assert.ok(activeClass, 'Salinan upgrade memerlukan kelas pada semester aktif.');
+				const classHeaders = {
+					cookie: `rapkumer-session=${token}; active-sekolah-id=${activeClass.sekolah_id}; active-kelas-id=${activeClass.id}`
+				};
+				const intrakurikuler = await fetch(`${base}/intrakurikuler?kelas_id=${activeClass.id}`, {
+					headers: classHeaders,
+					redirect: 'manual'
+				});
+				assert.equal(intrakurikuler.status, 200, 'Intrakurikuler pada kelas aktif setelah upgrade');
+				const links = (await client.execute('PRAGMA foreign_key_list(mapel_kurikulum_link)')).rows;
+				assert.deepEqual(
+					new Set(links.map((row) => row.table)),
+					new Set(['jadwal_mata_pelajaran', 'mata_pelajaran'])
+				);
+			}
+			if (['2.3.3', '2.3.4', '2.3.5', '2.3.6'].includes(version)) {
 				for (const [table, column] of [
 					['qr_murid', 'token_value'],
 					['asrama', 'deleted_at'],
@@ -267,7 +291,7 @@ for (const [index, scenario] of ['fresh', 'upgrade'].entries()) {
 				assert.equal(header.split(';').length, 67, 'Template harus memuat 67 kolom');
 				assert.match(header, /Kode QR Murid/);
 			}
-			if (['2.3.4', '2.3.5'].includes(version)) {
+			if (['2.3.4', '2.3.5', '2.3.6'].includes(version)) {
 				const columns = (await client.execute('PRAGMA table_info(asrama)')).rows;
 				assert.ok(
 					columns.some((column) => column.name === 'semester_id'),

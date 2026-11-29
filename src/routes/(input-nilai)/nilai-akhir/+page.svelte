@@ -7,6 +7,8 @@
 	import { searchQueryMarker } from '$lib/utils';
 	import { onDestroy } from 'svelte';
 	import LegerDownload from '$lib/components/LegerDownload.svelte';
+	import { showModal } from '$lib/components/global-modal.svelte';
+	import MartikulasiDetail from '$lib/components/nilai-akhir/MartikulasiDetail.svelte';
 
 	let { data } = $props();
 	let searchTerm = $state(data.page.search ?? '');
@@ -238,7 +240,27 @@
 									</div>
 								</a>
 							</td>
-							<td class="whitespace-nowrap">{murid.levelMartikulasi ?? '—'}</td>
+							<td>
+								<button
+									type="button"
+									class="btn btn-sm btn-soft items-center gap-3 shadow-none"
+									title={`Lihat nilai Martikulasi ${murid.nama}`}
+									onclick={() =>
+										showModal({
+											title: 'Nilai Martikulasi',
+											body: MartikulasiDetail,
+											bodyProps: {
+												nama: murid.nama,
+												level: murid.levelMartikulasi,
+												capaian: murid.capaianMartikulasi
+											},
+											dismissible: true
+										})}
+								>
+									<Icon name="eye" />
+									<span class="whitespace-nowrap">{murid.levelMartikulasi ?? '—'}</span>
+								</button>
+							</td>
 							<td>
 								<a
 									class="btn btn-sm btn-soft items-center gap-3 shadow-none"

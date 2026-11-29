@@ -1,4 +1,5 @@
 import { canAttendance } from '$lib/attendance-access';
+import { resolveSekolahAcademicContext } from '$lib/server/db/academic';
 import { error, json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import {
@@ -9,13 +10,19 @@ import {
 	StudentExchangeError
 } from '$lib/server/student-exchange';
 
-export const POST: RequestHandler = async ({ locals, request }) => {
+export const POST: RequestHandler = async ({ locals, request, url }) => {
 	try {
-		const schoolId = requireStudentExchangeAccess(locals);
+		const passive = url.searchParams.get('scope') === 'pasif';
+		const schoolId = requireStudentExchangeAccess(locals, passive);
 		const form = await request.formData();
 		const semesterId = Number(form.get('semesterId'));
 		if (!Number.isInteger(semesterId) || semesterId <= 0)
 			throw new StudentExchangeError('Pilih semester tujuan terlebih dahulu.');
+		if (passive && (await resolveSekolahAcademicContext(schoolId)).activeSemesterId !== semesterId)
+			throw new StudentExchangeError(
+				'Semester tujuan berubah. Muat ulang Murid Pasif dan buat pratinjau ulang.',
+				409
+			);
 		const file = form.get('file');
 		if (!(file instanceof File))
 			throw new StudentExchangeError('Pilih file siswa terlebih dahulu.');

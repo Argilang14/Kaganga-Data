@@ -1,3 +1,4 @@
+import { assertAcademicAssessmentAccess } from '$lib/server/academic-assessment-access';
 import db from '$lib/server/db';
 import { ensureAsesmenEkstrakurikulerSchema } from '$lib/server/db/ensure-asesmen-ekstrakurikuler';
 import {
@@ -16,7 +17,6 @@ import {
 import { unflattenFormData } from '$lib/utils';
 import { fail, redirect, error } from '@sveltejs/kit';
 import { asc, and, eq } from 'drizzle-orm';
-import { authority } from '../../../pengguna/utils.server';
 
 type NilaiMap = Record<number, EkstrakurikulerNilaiKategori>;
 
@@ -36,11 +36,6 @@ function sanitizeRedirect(value: string | null | undefined) {
 }
 
 export async function load({ parent, url, depends, locals }) {
-	// Permission check: Allow admin, wali_kelas, wali_asuh, and users with rapor_manage
-	const userType = (locals.user as { type?: string } | null)?.type;
-	if (userType !== 'admin' && userType !== 'wali_kelas' && userType !== 'wali_asuh') {
-		authority('rapor_manage');
-	}
 
 	depends('app:nilai-ekstrakurikuler:form');
 	const { kelasAktif } = await parent();
@@ -77,6 +72,8 @@ export async function load({ parent, url, depends, locals }) {
 	if (!ekstrak) {
 		throw error(404, 'Data ekstrakurikuler tidak ditemukan');
 	}
+
+	await assertAcademicAssessmentAccess(locals, murid.id, ekstrak.kelasId);
 
 	// Ambil flag nilai_kosong per murid
 	const muridEkstrak = await db.query.tableMuridEkstrakurikuler.findFirst({
@@ -138,11 +135,6 @@ export async function load({ parent, url, depends, locals }) {
 
 export const actions = {
 	save: async ({ request, locals }) => {
-		// Permission check: Allow admin, wali_kelas, wali_asuh, and users with rapor_manage
-		const userType = (locals.user as { type?: string } | null)?.type;
-		if (userType !== 'admin' && userType !== 'wali_kelas' && userType !== 'wali_asuh') {
-			authority('rapor_manage');
-		}
 
 		const formData = await request.formData();
 		const muridIdRaw = formData.get('muridId');
@@ -180,6 +172,8 @@ export const actions = {
 		if (muridRecord.kelasId !== ekstrakRecord.kelasId) {
 			return fail(400, { fail: 'Murid dan ekstrakurikuler tidak berada pada kelas yang sama' });
 		}
+
+		await assertAcademicAssessmentAccess(locals, muridId, ekstrakRecord.kelasId);
 
 		const tujuanRecords = await db.query.tableEkstrakurikulerTujuan.findMany({
 			columns: { id: true },

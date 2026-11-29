@@ -1,10 +1,13 @@
 import db from '$lib/server/db/index.js';
-import { canManageKelas } from '$lib/server/kelas-manage';
+import { canManageClassAcademics } from '$lib/server/academic-assessment-access';
 import { tableMataPelajaran, tableTujuanPembelajaran } from '$lib/server/db/schema.js';
 import { eq, inArray, and, like } from 'drizzle-orm';
-import { fail } from '@sveltejs/kit';
+import { error, fail } from '@sveltejs/kit';
 
-export async function load() {
+export async function load({ parent, locals }) {
+	const { mapel } = await parent();
+	if (!locals.sekolah || !(await canManageClassAcademics(locals.user, locals.sekolah.id, mapel.kelasId)))
+		error(403, 'Kelas berada di luar penugasan pengelolaan mapel.');
 	return { meta: { title: 'Hapus Mata Pelajaran' } };
 }
 
@@ -26,7 +29,7 @@ export const actions = {
 			if (!mapel) {
 				return fail(404, { fail: 'Mata pelajaran tidak ditemukan.' });
 			}
-			if (!locals.sekolah?.id || !(await canManageKelas(locals.user, locals.sekolah.id, mapel.kelasId)))
+			if (!locals.sekolah?.id || !(await canManageClassAcademics(locals.user, locals.sekolah.id, mapel.kelasId)))
 				return fail(403, { fail: 'Anda tidak memiliki izin untuk menghapus mapel kelas ini.' });
 
 			// Check if this is parent PKS or parent Agama

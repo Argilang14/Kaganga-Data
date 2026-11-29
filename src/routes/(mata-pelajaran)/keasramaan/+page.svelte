@@ -1,5 +1,4 @@
 <script lang="ts">
-	import DormEvaluationScope from '$lib/components/keasramaan/DormEvaluationScope.svelte';
 	import { resolve } from '$app/paths';
 	import { goto } from '$app/navigation';
 
@@ -164,15 +163,6 @@
 		</div>
 	{/if}
 
-	<div class="mt-4">
-		<DormEvaluationScope
-			rooms={data.rooms}
-			room={data.room}
-			periods={data.periods}
-			period={data.period}
-			history={data.history}
-		/>
-	</div>
 	<!-- Daftar Mata Evaluasi dengan Tabel Individual -->
 	<MataEvaluasiDisplay {mataEvaluasi} {tableReady} {canEdit} {contextQuery} />
 	{#if data.wide && data.legacy.length && data.canMaster}<details class="mt-6">

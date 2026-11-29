@@ -1,10 +1,10 @@
+import { assertClassGradeOverviewAccess } from '$lib/server/academic-assessment-access';
 import db from '$lib/server/db';
 import {
 	tableEkstrakurikuler,
-	tableEkstrakurikulerTujuan,
-	tableKelas
+	tableEkstrakurikulerTujuan
 } from '$lib/server/db/schema';
-import { fail, redirect } from '@sveltejs/kit';
+import { fail } from '@sveltejs/kit';
 import { and, asc, eq, inArray } from 'drizzle-orm';
 import { readBufferToAoA } from '$lib/utils/excel.js';
 import { cookieNames } from '$lib/utils';
@@ -29,9 +29,10 @@ function isTableMissingError(error: unknown) {
 	);
 }
 
-export async function load({ depends, parent }) {
+export async function load({ depends, parent, locals }) {
 	depends('app:ekstrakurikuler');
 	const { kelasAktif } = await parent();
+	if (kelasAktif?.id) await assertClassGradeOverviewAccess(locals, kelasAktif.id);
 	const kelasId = kelasAktif?.id ?? null;
 
 	let ekstrakurikulerRaw: Awaited<ReturnType<typeof db.query.tableEkstrakurikuler.findMany>> = [];
@@ -75,29 +76,7 @@ export const actions = {
 			return fail(400, { fail: 'Kelas tidak valid' });
 		}
 
-		// Server-side permission: wali_kelas may only add for their own kelas
-		if (locals?.user && (locals.user as unknown as { type?: string }).type === 'wali_kelas') {
-			const u = locals.user as { kelasId?: number; permissions?: string[]; pegawaiId?: number };
-			const hasAccessOther = Array.isArray(u.permissions)
-				? u.permissions.includes('kelas_pindah')
-				: false;
-
-			let isOwnClass = false;
-			const userKelasId = u.kelasId;
-			if (userKelasId != null && Number.isInteger(Number(userKelasId))) {
-				isOwnClass = Number(userKelasId) === kelasId;
-			} else if (u.pegawaiId) {
-				const owned = await db.query.tableKelas.findFirst({
-					columns: { id: true },
-					where: and(eq(tableKelas.id, kelasId), eq(tableKelas.waliKelasId, u.pegawaiId))
-				});
-				isOwnClass = !!owned;
-			}
-
-			if (!isOwnClass && !hasAccessOther) {
-				throw redirect(303, `/forbidden?required=kelas_id`);
-			}
-		}
+		await assertClassGradeOverviewAccess(locals, kelasId);
 
 		if (!nama) {
 			return fail(400, { fail: 'Nama ekstrakurikuler wajib diisi' });
@@ -141,29 +120,7 @@ export const actions = {
 			return fail(400, { fail: 'Kelas tidak valid' });
 		}
 
-		// Server-side permission: wali_kelas may only update for their own kelas
-		if (locals?.user && (locals.user as unknown as { type?: string }).type === 'wali_kelas') {
-			const u = locals.user as { kelasId?: number; permissions?: string[]; pegawaiId?: number };
-			const hasAccessOther = Array.isArray(u.permissions)
-				? u.permissions.includes('kelas_pindah')
-				: false;
-
-			let isOwnClass = false;
-			const userKelasId = u.kelasId;
-			if (userKelasId != null && Number.isInteger(Number(userKelasId))) {
-				isOwnClass = Number(userKelasId) === kelasId;
-			} else if (u.pegawaiId) {
-				const owned = await db.query.tableKelas.findFirst({
-					columns: { id: true },
-					where: and(eq(tableKelas.id, kelasId), eq(tableKelas.waliKelasId, u.pegawaiId))
-				});
-				isOwnClass = !!owned;
-			}
-
-			if (!isOwnClass && !hasAccessOther) {
-				throw redirect(303, `/forbidden?required=kelas_id`);
-			}
-		}
+		await assertClassGradeOverviewAccess(locals, kelasId);
 
 		if (!nama) {
 			return fail(400, { fail: 'Nama ekstrakurikuler wajib diisi' });
@@ -213,37 +170,13 @@ export const actions = {
 		}
 
 		try {
-			// If caller is wali_kelas without akses_lain, ensure all target rows belong to their kelas
-			if (locals?.user && (locals.user as unknown as { type?: string }).type === 'wali_kelas') {
-				const u = locals.user as { kelasId?: number; permissions?: string[]; pegawaiId?: number };
-				const hasAccessOther = Array.isArray(u.permissions)
-					? u.permissions.includes('kelas_pindah')
-					: false;
-
-				if (!hasAccessOther) {
-					let allowedKelasId: number | null = null;
-					const userKelasId = u.kelasId;
-					if (userKelasId != null && Number.isInteger(Number(userKelasId))) {
-						allowedKelasId = Number(userKelasId);
-					} else if (u.pegawaiId) {
-						const owned = await db.query.tableKelas.findFirst({
-							columns: { id: true },
-							where: eq(tableKelas.waliKelasId, u.pegawaiId),
-							orderBy: asc(tableKelas.id)
-						});
-						allowedKelasId = owned?.id ?? null;
-					}
-
-					if (allowedKelasId != null) {
-						const rows = await db.query.tableEkstrakurikuler.findMany({
-							columns: { id: true, kelasId: true },
-							where: inArray(tableEkstrakurikuler.id, ids)
-						});
-						const other = rows.some((r) => r.kelasId !== allowedKelasId);
-						if (other) throw redirect(303, `/forbidden?required=kelas_id`);
-					}
-				}
-			}
+			const rows = await db.query.tableEkstrakurikuler.findMany({
+				columns: { kelasId: true },
+				where: inArray(tableEkstrakurikuler.id, ids)
+			});
+			if (rows.length !== ids.length) return fail(404, { fail: 'Ekstrakurikuler tidak ditemukan.' });
+			for (const kelasId of new Set(rows.map((row) => row.kelasId)))
+				await assertClassGradeOverviewAccess(locals, kelasId);
 			await db.delete(tableEkstrakurikuler).where(inArray(tableEkstrakurikuler.id, ids));
 			return { message: `${ids.length} ekstrakurikuler berhasil dihapus` };
 		} catch (error) {
@@ -261,29 +194,7 @@ export const actions = {
 			return fail(400, { fail: 'Pilih kelas aktif terlebih dahulu.' });
 		}
 
-		// Server-side permission: wali_kelas may only import for their own kelas
-		if (locals?.user && (locals.user as unknown as { type?: string }).type === 'wali_kelas') {
-			const u = locals.user as { kelasId?: number; permissions?: string[]; pegawaiId?: number };
-			const hasAccessOther = Array.isArray(u.permissions)
-				? u.permissions.includes('kelas_pindah')
-				: false;
-
-			let isOwnClass = false;
-			const userKelasId = u.kelasId;
-			if (userKelasId != null && Number.isInteger(Number(userKelasId))) {
-				isOwnClass = Number(userKelasId) === kelasId;
-			} else if (u.pegawaiId) {
-				const owned = await db.query.tableKelas.findFirst({
-					columns: { id: true },
-					where: and(eq(tableKelas.id, kelasId), eq(tableKelas.waliKelasId, u.pegawaiId))
-				});
-				isOwnClass = !!owned;
-			}
-
-			if (!isOwnClass && !hasAccessOther) {
-				throw redirect(303, `/forbidden?required=kelas_id`);
-			}
-		}
+		await assertClassGradeOverviewAccess(locals, kelasId);
 
 		const MAX_IMPORT_FILE_SIZE = 2 * 1024 * 1024; // 2MB
 

@@ -1,5 +1,6 @@
+import { assertClassGradeOverviewAccess } from '$lib/server/academic-assessment-access';
 import db from '$lib/server/db';
-import { getMartikulasiLevels } from '$lib/server/martikulasi-levels';
+import { getMartikulasiResults } from '$lib/server/martikulasi-levels';
 import { ensureAsesmenSumatifSchema } from '$lib/server/db/ensure-asesmen-sumatif';
 import {
 	tableAsesmenSumatif,
@@ -96,6 +97,7 @@ function pickAgamaMapel(records: MapelRecord[], muridAgama: string | null | unde
 
 type NilaiAkhirRow = {
 	levelMartikulasi: string | null;
+	capaianMartikulasi: Record<string, string | null>;
 	id: number;
 	nama: string;
 	nilaiRataRata: number | null;
@@ -139,6 +141,7 @@ export const load: PageServerLoad = async ({ parent, locals, url, depends }) => 
 
 	const meta: PageMeta = { title: 'Rekap Nilai' };
 	const { kelasAktif } = await parent();
+	if (kelasAktif?.id) await assertClassGradeOverviewAccess(locals, kelasAktif.id);
 	const sekolahId = locals.sekolah?.id ?? null;
 
 	const searchParam = url.searchParams.get('q');
@@ -180,7 +183,7 @@ export const load: PageServerLoad = async ({ parent, locals, url, depends }) => 
 	});
 
 	const muridIds = muridRecords.map((murid) => murid.id);
-	const martikulasiLevels = await getMartikulasiLevels(sekolahId, kelasAktif.id, muridIds);
+	const martikulasiResults = await getMartikulasiResults(sekolahId, kelasAktif.id, muridIds);
 
 	const rawMapelRecords = await db.query.tableMataPelajaran.findMany({
 		columns: { id: true, nama: true },
@@ -238,7 +241,8 @@ export const load: PageServerLoad = async ({ parent, locals, url, depends }) => 
 		return {
 			id: murid.id,
 			nama: murid.nama,
-			levelMartikulasi: martikulasiLevels.get(murid.id) ?? null,
+			levelMartikulasi: martikulasiResults.get(murid.id)?.level ?? null,
+			capaianMartikulasi: martikulasiResults.get(murid.id)?.capaian ?? {},
 			nilaiRataRata: rataRata,
 			jumlahMapelDinilai: countDinilai,
 			totalMapelRelevan: relevantMapel.length,

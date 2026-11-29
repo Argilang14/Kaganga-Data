@@ -1,3 +1,4 @@
+import { canManageClassAcademics } from '$lib/server/academic-assessment-access';
 import type { RequestHandler } from '@sveltejs/kit';
 import db from '$lib/server/db';
 import { tableAsesmenKokurikuler, tableKokurikuler, tableMurid } from '$lib/server/db/schema';
@@ -22,6 +23,9 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		if (!Number.isInteger(kokurikulerId) || !Number.isInteger(kelasId)) {
 			return json({ success: false, message: 'ID tidak valid' }, { status: 400 });
 		}
+		if (!(await canManageClassAcademics(locals.user, locals.sekolah.id, kelasId)))
+			return Response.json({ success: false, message: 'Kelas berada di luar penugasan.' }, { status: 403 });
+
 
 		const kokurikuler = await db.query.tableKokurikuler.findFirst({
 			where: eq(tableKokurikuler.id, kokurikulerId)

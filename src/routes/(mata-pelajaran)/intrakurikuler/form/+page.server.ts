@@ -1,14 +1,16 @@
 import db from '$lib/server/db/index.js';
 import { normMapelName, resolveReferensiMapelId } from '$lib/server/dapodik';
 import { opsiMapelDapodik } from '$lib/server/dapodik-mapel-options';
-import { canManageKelas } from '$lib/server/kelas-manage';
+import { canManageClassAcademics } from '$lib/server/academic-assessment-access';
 import { tableDapodikPembelajaran, tableKelas, tableMataPelajaran } from '$lib/server/db/schema';
 import { cookieNames, unflattenFormData } from '$lib/utils';
-import { fail } from '@sveltejs/kit';
+import { error, fail } from '@sveltejs/kit';
 import { and, eq, sql } from 'drizzle-orm';
 
 export async function load({ parent, locals }) {
 	const { kelasAktif } = await parent();
+	if (kelasAktif?.id && (!locals.sekolah || !(await canManageClassAcademics(locals.user, locals.sekolah.id, kelasAktif.id))))
+		error(403, 'Kelas berada di luar penugasan pengelolaan mapel.');
 	const { dapodikMapelList, indukList } = kelasAktif?.id
 		? await opsiMapelDapodik(kelasAktif.id, locals.sekolah)
 		: { dapodikMapelList: [], indukList: [] };
@@ -53,7 +55,7 @@ export const actions = {
 		if (!kelasAktif) {
 			return fail(400, { fail: 'Kelas aktif tidak ditemukan.' });
 		}
-		if (!(await canManageKelas(locals.user, sekolahId, kelasId)))
+		if (!(await canManageClassAcademics(locals.user, sekolahId, kelasId)))
 			return fail(403, { fail: 'Anda tidak memiliki izin untuk mengubah mapel kelas ini.' });
 
 		const nama = formMapel.nama?.trim();

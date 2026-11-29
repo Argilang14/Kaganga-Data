@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.3.6 - 2026-11-29
+
+- Penugasan Guru Mapel mengikuti pasangan kelas, semester, dan mapel. Wali Kelas dapat mengelola penilaian serta rekap akademik kelas binaannya.
+- Intrakurikuler dapat menarik mapel dari Kurikulum sesuai jenjang dan menautkan mapel lama dengan mempertahankan ID-nya.
+- Murid Pasif memuat penambahan murid, impor dan ekspor, unduhan templat, serta hapus permanen sesuai hak akses. Aksi di Murid Kelas dan Murid Asrama menggunakan ikon arsip.
+- Tabel peserta didik dan pegawai memakai warna baris sesuai jenis kelamin. Tampilan Semua Murid dan Keasramaan diringkas. Level Martikulasi pada Rekap Nilai Akademik dapat dibuka seperti Rata-rata Intrakurikuler.
+- Lihat [catatan rilis dan panduan pembaruan v2.3.6](docs/releases/v2.3.6.md).
+
 ## 2.3.5 - 2026-11-13
 
 - Menyesuaikan akses Kurikulum untuk Waka Kurikulum, Admin, dan Kepala Sekolah serta akses input Martikulasi sesuai role dan penugasan.

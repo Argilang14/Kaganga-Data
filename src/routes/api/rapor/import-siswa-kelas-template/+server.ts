@@ -9,7 +9,7 @@ import {
 
 export const GET: RequestHandler = async ({ locals, url }) => {
 	try {
-		requireStudentExchangeAccess(locals);
+		requireStudentExchangeAccess(locals, url.searchParams.get('scope') === 'pasif');
 		const csv = url.searchParams.get('format') === 'csv';
 		const body = csv
 			? studentExchangeCsv([])

@@ -5,7 +5,7 @@ import {
 	roleGrants,
 	rolePermissionList
 } from '../../lib/role-policy.ts';
-import { isHomeroomTeacher } from '../../lib/homeroom-access.ts';
+import { homeroomAcademicMenus, isHomeroomAcademicMenu, isHomeroomTeacher } from '../../lib/homeroom-access.ts';
 import { parseAccessPosition, type AccessPosition } from '../../lib/access-position.ts';
 import { studentProfilePermissions } from '../../lib/murid-profile.ts';
 
@@ -287,7 +287,7 @@ export function permissionAppliesToUser(
 	if (permission === 'menu_martikulasi') return roleGrants(user, permission);
 	if (systemOnlyPermissions.has(permission as UserPermission)) return false;
 	if (roleGrants(user, permission)) return true;
-	if (isHomeroomTeacher(user) && ['rapor_manage', 'cetak_akademik'].includes(permission))
+	if (isHomeroomTeacher(user) && (['rapor_manage', 'cetak_akademik'].includes(permission) || isHomeroomAcademicMenu(permission)))
 		return true;
 	const roles = getUserRoles(user);
 	if (
@@ -349,6 +349,7 @@ export function effectivePermissions(
 			...stored,
 			...(isHomeroomTeacher(user)
 				? [
+						...homeroomAcademicMenus,
 						'rapor_manage' as UserPermission,
 						'cetak_akademik' as UserPermission,
 						'menu_martikulasi' as UserPermission

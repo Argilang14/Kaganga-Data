@@ -10,6 +10,8 @@
 	import MuridModals from '$lib/components/murid/modals.svelte';
 	import { canManageMurid } from '$lib/murid-permissions';
 	import StudentPlacement from '$lib/components/murid/student-placement.svelte';
+	import '$lib/components/murid/student-workspace.css';
+	import '$lib/components/gender-row.css';
 
 	type BulkModalData = {
 		type: 'bulk';
@@ -309,7 +311,7 @@
 							? 'Jadikan pasif murid terpilih'
 							: 'Pilih murid terlebih dahulu'}
 				>
-					<Icon name="del" />
+					<Icon name="archive" />
 					Jadikan pasif
 				</button>
 			{:else}
@@ -463,7 +465,7 @@
 						</thead>
 						<tbody>
 							{#each data.daftarMurid as murid, index (murid)}
-								<tr>
+								<tr data-gender={murid.jenisKelamin}>
 									<td>
 										<input
 											type="checkbox"
@@ -477,7 +479,14 @@
 										/>
 									</td>
 									<td>{offset + index + 1}</td>
-									<td>{@html searchQueryMarker(data.page.search, murid.nama)}</td>
+									<td>
+										{@html searchQueryMarker(data.page.search, murid.nama)}
+										{#if murid.jenisKelamin === 'L' || murid.jenisKelamin === 'P'}
+											<span class="sr-only"
+												>{murid.jenisKelamin === 'L' ? 'Laki-laki' : 'Perempuan'}</span
+											>
+										{/if}
+									</td>
 									<td>{murid.agama}</td>
 									<td>{murid.tempatLahir}</td>
 									<td>{murid.tanggalLahir}</td>
@@ -504,7 +513,7 @@
 													title="Jadikan pasif murid"
 													aria-label={`Jadikan pasif ${murid.nama}`}
 												>
-													<Icon name="del" />
+													<Icon name="archive" />
 												</a>
 											{:else}
 												<button
@@ -513,7 +522,7 @@
 													disabled
 													title="Anda tidak memiliki izin untuk menghapus"
 												>
-													<Icon name="del" />
+													<Icon name="archive" />
 												</button>
 											{/if}
 										</div>
@@ -611,7 +620,7 @@
 			position: sticky;
 			left: 0;
 			z-index: 1;
-			background: var(--color-base-100);
+			background: var(--gender-row-background, var(--color-base-100));
 			border-right: 1px solid var(--color-base-200);
 		}
 		.murid-table-populated thead th:nth-child(3) {

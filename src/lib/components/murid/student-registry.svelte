@@ -1,9 +1,13 @@
 <script lang="ts">
 	import { page } from '$app/state';
-	import { goto } from '$app/navigation';
+	import { goto, invalidate } from '$app/navigation';
+	import { deserialize } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import StudentPlacement from './student-placement.svelte';
 	import StudentHistory from './student-history.svelte';
+	import StudentImportPanel from './student-import-panel.svelte';
+	import { canManageStudentArchive, canPurgeStudent } from '$lib/murid-permissions';
+	import { toast } from '$lib/components/toast.svelte';
 	import MuridModals from './modals.svelte';
 	import { modalRoute } from '$lib/utils';
 	import { passiveStatusLabels } from '$lib/student-status';
@@ -11,10 +15,63 @@
 	import { showModal } from '$lib/components/global-modal.svelte';
 	import type { RegistryStudent } from '$lib/server/student-registry';
 	import './student-workspace.css';
+	import '$lib/components/gender-row.css';
 	import type { loadStudentRegistry } from '$lib/server/student-registry';
 	import type { AcademicContext } from '$lib/server/db/academic';
 	let { data }: { data: Awaited<ReturnType<typeof loadStudentRegistry>> } = $props();
 	const registry = $derived(data.registry);
+	const canPurge = $derived(registry.view === 'pasif' && canPurgeStudent(page.data.user));
+	const canExchange = $derived(
+		registry.view === 'pasif' && canManageStudentArchive(page.data.user)
+	);
+	let exchangeMenu: HTMLDetailsElement;
+	let importPanel: StudentImportPanel;
+	let purgingId = $state<number | null>(null);
+
+	function closeExchangeMenu() {
+		exchangeMenu.open = false;
+	}
+
+	async function purgeStudent(lifecycleId: number) {
+		if (purgingId !== null) return;
+		purgingId = lifecycleId;
+		const form = new FormData();
+		form.set('lifecycleIds', String(lifecycleId));
+		const submit = async () => {
+			const response = await fetch(`${resolve('/murid/pasif')}?/purge`, {
+				method: 'POST',
+				headers: { accept: 'application/json', 'x-sveltekit-action': 'true' },
+				body: form
+			});
+			const result = deserialize(await response.text());
+			if (result.type === 'success') return result.data;
+			if (result.type === 'failure')
+				throw new Error(String(result.data?.fail ?? 'Penghapusan gagal.'));
+			throw new Error('Penghapusan gagal. Muat ulang halaman untuk memeriksa data murid.');
+		};
+		try {
+			let data = await submit();
+			const warning = data?.placementWarning as { nama: string; fingerprint: string } | undefined;
+			if (warning) {
+				if (
+					!window.confirm(
+						`${warning.nama} masih terdaftar di kelas atau asrama. Hapus permanen beserta data terkait?`
+					)
+				)
+					return;
+				form.set('placementFingerprint', warning.fingerprint);
+				data = await submit();
+			}
+			if (data?.placementWarning)
+				throw new Error('Penempatan berubah. Klik ikon hapus untuk mencoba lagi.');
+			await invalidate('app:murid');
+			toast(String(data?.message ?? 'Data murid dihapus permanen.'), 'success');
+		} catch (cause) {
+			toast(cause instanceof Error ? cause.message : 'Penghapusan gagal.', 'error');
+		} finally {
+			purgingId = null;
+		}
+	}
 	const activeRoom = $derived(page.data.asramaAktif);
 	const academicContext = $derived(page.data.academicContext as AcademicContext | null);
 	const activeYear = $derived(
@@ -84,17 +141,78 @@
 			<h2 class="text-xl font-bold">{data.meta.title}</h2>
 			<p class="mt-1 text-sm text-base-content/70">
 				{#if registry.view === 'semua'}Data murid aktif dan nonaktif, beserta riwayat penempatannya.
-				{:else if registry.view === 'pasif'}Murid yang belum mendapat kelas atau asrama, serta murid
-					nonaktif.
+				{:else if registry.view === 'pasif'}Murid yang belum mendapat kelas, menunggu naik atau
+					pindah kelas, atau berstatus nonaktif.
 				{:else}Daftar penghuni sesuai asrama yang dipilih.{/if}
 			</p>
 		</div>
 		{#if registry.view === 'pasif' && registry.canManage}
-			<a class="btn btn-primary gap-2" href={resolve('/murid/form')}
-				><Icon name="plus" />Tambah murid</a
-			>
+			<div class="flex shrink-0 max-sm:w-full">
+				<a
+					class="btn btn-soft shadow-none max-sm:flex-1"
+					class:rounded-r-none={canExchange}
+					href={resolve('/murid/form')}><Icon name="plus" />Tambah murid</a
+				>
+				{#if canExchange}
+					<details class="dropdown dropdown-end" bind:this={exchangeMenu}>
+						<summary
+							class="btn btn-soft rounded-l-none shadow-none"
+							aria-label="Menu impor dan unduh data murid"
+							title="Menu impor dan unduh data murid"><Icon name="down" /></summary
+						>
+						<ul
+							class="dropdown-content menu bg-base-100 border-base-300 z-30 mt-2 w-56 rounded-lg border p-2 shadow-lg"
+						>
+							<li>
+								<a
+									href={resolve('/api/rapor/import-siswa-kelas-template?scope=pasif')}
+									download
+									onclick={closeExchangeMenu}><Icon name="download" />Unduh template Excel</a
+								>
+							</li>
+							<li>
+								<button
+									type="button"
+									disabled={!registry.semester}
+									title={registry.semester
+										? undefined
+										: 'Atur semester di Data Raport sebelum mengimpor murid.'}
+									onclick={() => {
+										closeExchangeMenu();
+										importPanel.openFilePicker();
+									}}><Icon name="import" />Impor data murid</button
+								>
+							</li>
+							<li>
+								<a
+									href={resolve('/api/rapor/unduh-data-siswa?scope=pasif')}
+									download
+									onclick={closeExchangeMenu}><Icon name="export" />Unduh data Excel</a
+								>
+							</li>
+							<li>
+								<a
+									href={resolve('/api/rapor/unduh-data-siswa?scope=pasif&format=csv')}
+									download
+									onclick={closeExchangeMenu}><Icon name="export" />Unduh data CSV</a
+								>
+							</li>
+						</ul>
+					</details>
+				{/if}
+			</div>
 		{:else if registry.view === 'asrama' && registry.canManage}<StudentPlacement {registry} />{/if}
 	</header>
+
+	{#if canExchange}
+		<StudentImportPanel
+			bind:this={importPanel}
+			schoolId={registry.schoolId}
+			semesterId={registry.semester ? String(registry.semester) : ''}
+			enabled
+			passive
+		/>
+	{/if}
 
 	<form method="GET" class="student-toolbar mb-5">
 		{#if registry.view === 'asrama' && registry.roomId}
@@ -118,7 +236,7 @@
 					value={registry.statusFilter}
 					><option value="">Semua status</option
 					>{#each Object.entries(statusLabels) as [value, label] (value)}<option {value}
-							>{label}</option
+							>{value === 'aktif' ? 'Belum mendapat kelas' : label}</option
 						>{/each}</select
 				></label
 			>{/if}
@@ -161,13 +279,20 @@
 				>
 				<tbody>
 					{#each registry.students as student, index (student.id)}
-						<tr>
+						{@const waitingForClass =
+							registry.view === 'pasif' && student.status === 'aktif' && !student.placement_status}
+						<tr data-gender={student.jenis_kelamin}>
 							<td class="text-base-content/60">{(registry.page - 1) * 20 + index + 1}</td>
 							<td
 								><a
 									class="font-semibold hover:text-primary hover:underline"
 									href={resolve(`/murid/${student.id}`)}>{student.nama}</a
 								>
+								{#if student.jenis_kelamin === 'L' || student.jenis_kelamin === 'P'}
+									<span class="sr-only"
+										>{student.jenis_kelamin === 'L' ? 'Laki-laki' : 'Perempuan'}</span
+									>
+								{/if}
 								<div class="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs text-base-content/60">
 									<span>NIS: {student.nis || '—'}</span><span>NISN: {student.nisn || '—'}</span>
 								</div></td
@@ -177,15 +302,19 @@
 									class="badge badge-sm badge-soft h-auto py-1 text-left whitespace-normal"
 									class:badge-success={student.status === 'aktif' &&
 										!student.review &&
-										!student.placement_status}
+										!student.placement_status &&
+										!waitingForClass}
 									class:badge-warning={student.review === 1 ||
 										!!student.placement_status ||
+										waitingForClass ||
 										student.status === 'pindah'}
 									class:badge-neutral={student.status === 'keluar' || student.status === 'alumni'}
 									>{student.review
 										? 'Periksa identitas'
-										: (statusLabels[student.placement_status ?? student.status] ??
-											student.status)}</span
+										: waitingForClass
+											? 'Belum mendapat kelas'
+											: (statusLabels[student.placement_status ?? student.status] ??
+												student.status)}</span
 								>{#if student.tanggal_status}<p class="mt-1 text-xs text-base-content/60">
 										{student.tanggal_status}
 									</p>{/if}{#if student.alasan}<p
@@ -228,7 +357,8 @@
 								<div class="flex flex-row">
 									<a
 										class="btn btn-sm btn-soft pointer-events-auto shadow-none"
-										class:rounded-r-none={registry.view === 'asrama'}
+										class:rounded-r-none={registry.view === 'asrama' ||
+											(canPurge && !!student.lifecycle_id)}
 										href={resolve(`/murid/${student.id}?student_view=${registry.view}`)}
 										use:modalRoute={'detail-murid'}
 										title="Lihat detail murid"
@@ -240,7 +370,7 @@
 											href={resolve(`/murid/${student.id}/delete`)}
 											use:modalRoute={'delete-murid'}
 											title="Jadikan pasif murid"
-											aria-label={'Jadikan pasif ' + student.nama}><Icon name="del" /></a
+											aria-label={'Jadikan pasif ' + student.nama}><Icon name="archive" /></a
 										>
 									{:else if registry.view === 'asrama'}
 										<button
@@ -249,7 +379,20 @@
 											disabled
 											aria-disabled="true"
 											title="Anda tidak memiliki izin menjadikan murid ini pasif"
-											aria-label={'Jadikan pasif ' + student.nama}><Icon name="del" /></button
+											aria-label={'Jadikan pasif ' + student.nama}><Icon name="archive" /></button
+										>
+									{/if}
+									{#if canPurge && student.lifecycle_id}
+										<button
+											type="button"
+											class="btn btn-sm btn-error btn-soft rounded-l-none shadow-none"
+											aria-label={`Hapus Permanen ${student.nama}`}
+											title="Hapus permanen"
+											disabled={purgingId !== null}
+											onclick={() => purgeStudent(student.lifecycle_id!)}
+											>{#if purgingId === student.lifecycle_id}<span
+													class="loading loading-spinner loading-xs"
+												></span>{:else}<Icon name="del" />{/if}</button
 										>
 									{/if}
 								</div>

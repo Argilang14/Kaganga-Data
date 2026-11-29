@@ -1,3 +1,4 @@
+import { assertClassGradeOverviewAccess, assertAcademicAssessmentAccess } from '$lib/server/academic-assessment-access';
 import db from '$lib/server/db';
 import { ensureAsesmenKokurikulerSchema } from '$lib/server/db/ensure-asesmen-kokurikuler';
 import { tableAsesmenKokurikuler, tableKokurikuler, tableMurid } from '$lib/server/db/schema';
@@ -60,9 +61,10 @@ function mapNilaiRecords(
 	return nilaiByMurid;
 }
 
-export async function load({ parent, url, depends }) {
+export async function load({ parent, url, depends, locals }) {
 	depends('app:asesmen-kokurikuler');
 	const { kelasAktif } = await parent();
+	if (kelasAktif?.id) await assertClassGradeOverviewAccess(locals, kelasAktif.id);
 	const meta: PageMeta = { title: 'Asesmen Kokurikuler' };
 
 	const requestedPageRaw = url.searchParams.get('page');
@@ -254,7 +256,7 @@ export async function load({ parent, url, depends }) {
 }
 
 export const actions = {
-	nilai: async ({ request }) => {
+	nilai: async ({ request, locals }) => {
 		const formData = await request.formData();
 		const muridIdRaw = formData.get('muridId');
 		const kokurikulerIdRaw = formData.get('kokurikulerId');
@@ -291,6 +293,8 @@ export const actions = {
 		if (muridRecord.kelasId !== kokurikulerRecord.kelasId) {
 			return fail(400, { fail: 'Murid dan kokurikuler tidak berada pada kelas yang sama' });
 		}
+
+		await assertAcademicAssessmentAccess(locals, muridId, kokurikulerRecord.kelasId);
 
 		const dimensiList = sanitizeDimensionList(kokurikulerRecord.dimensi);
 		const dimensiSet = new Set(dimensiList);

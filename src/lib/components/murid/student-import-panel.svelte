@@ -8,8 +8,14 @@
 	const {
 		semesterId,
 		schoolId,
-		enabled
-	}: { semesterId: string; schoolId: number | null; enabled: boolean } = $props();
+		enabled,
+		passive = false
+	}: {
+		semesterId: string;
+		schoolId: number | null;
+		enabled: boolean;
+		passive?: boolean;
+	} = $props();
 	let input: HTMLInputElement;
 	let dialog: HTMLDialogElement;
 	let file = $state<File | null>(null);
@@ -54,10 +60,13 @@
 				form.set('token', preview.token);
 				for (const row of selected) form.append('rows', String(row));
 			}
-			const response = await fetch(resolve('/api/rapor/impor-siswa'), {
-				method: 'POST',
-				body: form
-			});
+			const response = await fetch(
+				resolve('/api/rapor/impor-siswa') + (passive ? '?scope=pasif' : ''),
+				{
+					method: 'POST',
+					body: form
+				}
+			);
 			const payload = await response.json();
 			if (!response.ok)
 				throw new Error(payload.message ?? 'Impor belum berhasil. Periksa file dan coba lagi.');
@@ -87,6 +96,11 @@
 	function close() {
 		if (!busy) dialog.close();
 	}
+	export function openFilePicker() {
+		if (!enabled || !semesterId || busy) return;
+		input.value = '';
+		input.click();
+	}
 	function toggle(row: number, checked: boolean) {
 		selected = checked ? [...selected, row] : selected.filter((value) => value !== row);
 	}
@@ -97,6 +111,8 @@
 		bind:this={input}
 		type="file"
 		class="file-input file-input-ghost max-w-full"
+		hidden={passive}
+		class:hidden={passive}
 		accept=".csv,.xlsx"
 		aria-label="File data siswa"
 		disabled={!enabled || busy}
@@ -105,49 +121,56 @@
 			preview = null;
 			message = '';
 			success = '';
+			if (passive && file) void send('preview');
 		}}
 	/>
-	<button
-		type="button"
-		class="btn btn-soft shadow-none"
-		disabled={!enabled || !semesterId || !file || busy}
-		onclick={() => send('preview')}
-	>
-		{#if busy}<span class="loading loading-spinner loading-sm" aria-hidden="true"></span>{/if}
-		Pratinjau impor
-	</button>
-	{#if enabled}
-		<a
+	{#if !passive}
+		<button
+			type="button"
 			class="btn btn-soft shadow-none"
-			href={resolve('/api/rapor/import-siswa-kelas-template')}
-			download><Icon name="download" />Download template</a
+			disabled={!enabled || !semesterId || !file || busy}
+			onclick={() => send('preview')}
 		>
-		{#if semesterId}<a
-				class="btn btn-soft shadow-none"
-				href={resolve(`/api/rapor/unduh-data-siswa?semesterId=${semesterId}`)}
-				download><Icon name="download" />Unduh data siswa</a
-			>
+			{#if busy}<span class="loading loading-spinner loading-sm" aria-hidden="true"></span>{/if}
+			Pratinjau impor
+		</button>
+		{#if enabled}
 			<a
 				class="btn btn-soft shadow-none"
-				href={resolve(`/api/rapor/unduh-data-siswa?semesterId=${semesterId}&format=csv`)}
-				download><Icon name="download" />Unduh CSV</a
+				href={resolve('/api/rapor/import-siswa-kelas-template')}
+				download><Icon name="download" />Download template</a
+			>
+			{#if semesterId}<a
+					class="btn btn-soft shadow-none"
+					href={resolve(`/api/rapor/unduh-data-siswa?semesterId=${semesterId}`)}
+					download><Icon name="download" />Unduh data siswa</a
+				>
+				<a
+					class="btn btn-soft shadow-none"
+					href={resolve(`/api/rapor/unduh-data-siswa?semesterId=${semesterId}&format=csv`)}
+					download><Icon name="download" />Unduh CSV</a
+				>
+			{/if}
+		{:else}
+			<button type="button" class="btn btn-soft shadow-none" disabled
+				><Icon name="download" />Download template</button
+			>
+			<button type="button" class="btn btn-soft shadow-none" disabled
+				><Icon name="download" />Unduh data siswa</button
 			>
 		{/if}
-	{:else}
-		<button type="button" class="btn btn-soft shadow-none" disabled
-			><Icon name="download" />Download template</button
-		>
-		<button type="button" class="btn btn-soft shadow-none" disabled
-			><Icon name="download" />Unduh data siswa</button
-		>
 	{/if}
 </div>
-<p class="text-base-content/70 mt-1 text-xs">
-	Gunakan CSV Setara atau template XLSX: 52 kolom Setara beserta kolom Kaganga. Siswa baru masuk
-	Murid Pasif; penempatan siswa lama tetap. Kode QR Murid ikut dicadangkan bagi akun yang memiliki
-	izin pengelolaan QR. Kolom QR kosong mempertahankan kode lama. Periksa pratinjau sebelum
-	menyimpan.
-</p>
+{#if !passive}
+	<p class="text-base-content/70 mt-1 text-xs">
+		Gunakan CSV Setara atau template XLSX: 52 kolom Setara beserta kolom Kaganga. Siswa baru masuk
+		Murid Pasif; penempatan siswa lama tetap. Kode QR Murid ikut dicadangkan bagi akun yang memiliki
+		izin pengelolaan QR. Kolom QR kosong mempertahankan kode lama. Periksa pratinjau sebelum
+		menyimpan.
+	</p>
+{:else if busy && !preview}
+	<p class="mb-4 text-sm" role="status">Memeriksa file impor…</p>
+{/if}
 {#if message}<p class="text-error mt-2 text-sm" role="alert">{message}</p>{/if}
 {#if success}<p class="text-success mt-2 text-sm" role="status">{success}</p>{/if}
 

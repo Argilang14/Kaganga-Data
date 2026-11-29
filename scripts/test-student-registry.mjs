@@ -277,7 +277,7 @@ try {
 	assert((await registry.loadStudentRegistry(event('/murid/pasif?status=__proto__'))).registry);
 	let passive = (await registry.loadStudentRegistry(event('/murid/pasif'))).registry;
 	assert(passive.students.some((item) => item.id === waiting));
-	assert(passive.students.some((item) => item.id === classOnly));
+	assert(!passive.students.some((item) => item.id === classOnly));
 	assert(passive.students.some((item) => item.id === inactive && item.status === 'pindah'));
 	assert.equal(
 		(
@@ -634,7 +634,6 @@ try {
 	const archiveEvent = event('/murid/semua?view=arsip&status=pindah');
 	const archivePage = await allRoute.load(archiveEvent);
 	assert.equal(archivePage.registry, null);
-	assert.equal(archivePage.canManageArchive, true);
 	const archived = archivePage.archive.rows.find((row) => row.lastMuridId === inactive);
 	assert(archived);
 	await assert.rejects(
@@ -687,6 +686,186 @@ try {
 				args: [id]
 			})
 		).rows[0];
+	const passiveRoute = await vite.ssrLoadModule(
+		'/src/routes/(informasi-umum)/murid/pasif/+page.server.ts'
+	);
+	const { previewPurge, purge } = passiveRoute.actions;
+	const purgeName = 'Entri Salah QA';
+	const purgeEntry = await student(purgeName, classA);
+	const lifecycleId = (await lifecycleFor(purgeEntry)).id;
+	const purgeInput = { lifecycleIds: lifecycleId };
+	assert.equal(
+		(await previewPurge(event('/murid/pasif?/previewPurge', homeroom, purgeInput))).status,
+		403
+	);
+	assert.equal((await purge(event('/murid/pasif?/purge', homeroom, purgeInput))).status, 403);
+	const operator = { ...admin, type: 'user', roles: ['operator'], sekolahId: school };
+	const curriculum = { ...operator, roles: ['waka_kurikulum'] };
+	for (const excluded of [
+		{ ...operator, roles: ['kepala_sekolah'] },
+		{ ...operator, sekolahId: school + 1 }
+	]) {
+		assert.equal(
+			(await previewPurge(event('/murid/pasif?/previewPurge', excluded, purgeInput))).status,
+			403
+		);
+		assert.equal((await purge(event('/murid/pasif?/purge', excluded, purgeInput))).status, 403);
+	}
+	const activePlan = await previewPurge(event('/murid/pasif?/previewPurge', admin, purgeInput));
+	assert.ok(activePlan.purgePreview.blockers.some((message) => message.includes('pasif')));
+	assert.ok((await makePassive(purgeEntry)).message);
+	const { purgePreview } = await previewPurge(
+		event('/murid/pasif?/previewPurge', admin, purgeInput)
+	);
+	assert.deepEqual(purgePreview.blockers, []);
+	const purgeAttendance = await insert('absensi_harian', {
+		sekolah_id: school,
+		semester_id: semester,
+		kelas_id: classA,
+		murid_id: purgeEntry,
+		tanggal: today,
+		status: 'hadir',
+		metode: 'manual'
+	});
+	assert.equal((await lifecycleFor(purgeEntry)).id, lifecycleId);
+	const subjectId = await insert('mata_pelajaran', {
+		kelas_id: classA,
+		nama: 'Mapel Uji Penghapusan',
+		jenis: 'wajib'
+	});
+	const gradeId = await insert('asesmen_sumatif', {
+		murid_id: purgeEntry,
+		mata_pelajaran_id: subjectId,
+		nilai_akhir: 90
+	});
+	const previewWithRecords = await previewPurge(
+		event('/murid/pasif?/previewPurge', curriculum, purgeInput)
+	);
+	const planWithRecords = previewWithRecords.purgePreview;
+	assert.deepEqual(planWithRecords.blockers, []);
+	for (const table of ['absensi_harian', 'asesmen_sumatif', 'murid_perpindahan_kelas'])
+		assert.ok(
+			planWithRecords.dependencies.some((item) => item.table === table && item.effect === 'hapus')
+		);
+	const deleted = await purge(event('/murid/pasif?/purge', operator, purgeInput));
+	assert.equal(deleted.purgedLifecycleId, lifecycleId);
+	const findPurged = { sql: 'SELECT id FROM murid WHERE id=?', args: [purgeEntry] };
+	assert.equal((await client.execute(findPurged)).rows.length, 0);
+	assert.equal(await lifecycleFor(purgeEntry), undefined);
+	const purgeBackup = createClient({ url: `file:${path.join(directory, deleted.backupFile)}` });
+	try {
+		assert.equal((await purgeBackup.execute(findPurged)).rows.length, 1);
+		for (const [table, id] of [
+			['absensi_harian', purgeAttendance],
+			['asesmen_sumatif', gradeId]
+		]) {
+			const query = { sql: `SELECT id FROM ${table} WHERE id=?`, args: [id] };
+			assert.equal((await client.execute(query)).rows.length, 0);
+			assert.equal((await purgeBackup.execute(query)).rows.length, 1);
+		}
+	} finally {
+		purgeBackup.close();
+	}
+	const dormPurgeEntry = await student('Entri Asrama Salah QA');
+	const dormPurgeLifecycleId = (await lifecycleFor(dormPurgeEntry)).id;
+	assert.equal(
+		(
+			await registry.studentRegistryActions.assign(
+				event('/murid/asrama', admin, { muridId: dormPurgeEntry, kamarId: roomA })
+			)
+		).success,
+		true
+	);
+	const activeDorm = (
+		await client.execute({
+			sql: 'SELECT id FROM asrama_penempatan WHERE murid_id=?',
+			args: [dormPurgeEntry]
+		})
+	).rows[0];
+	const dormantPurgeInput = { lifecycleIds: dormPurgeLifecycleId };
+	const warningResult = await purge(event('/murid/pasif?/purge', curriculum, dormantPurgeInput));
+	assert.equal(warningResult.placementWarning.nama, 'Entri Asrama Salah QA');
+	assert.equal((await lifecycleFor(dormPurgeEntry)).id, dormPurgeLifecycleId);
+	const dormDeleted = await purge(
+		event('/murid/pasif?/purge', curriculum, {
+			...dormantPurgeInput,
+			placementFingerprint: warningResult.placementWarning.fingerprint
+		})
+	);
+	assert.equal(dormDeleted.purgedLifecycleId, dormPurgeLifecycleId);
+	assert.equal(
+		(
+			await client.execute({
+				sql: 'SELECT id FROM asrama_penempatan WHERE id=?',
+				args: [activeDorm.id]
+			})
+		).rows.length,
+		0
+	);
+	assert.ok(
+		(
+			await client.execute(
+				"SELECT name FROM sqlite_master WHERE type='trigger' AND name='asrama_penempatan_no_delete'"
+			)
+		).rows.length
+	);
+	console.log(
+		'PASS: Murid Pasif checks role and school, deletes unplaced entries directly with backup, and warns before deleting active dorm placement.'
+	);
+	const reviewEntries = [];
+	for (const name of ['QA Identitas Untuk Dihapus', 'QA Identitas Tetap']) {
+		const id = await student(name, classA);
+		await client.execute({ sql: "UPDATE murid SET nisn='000' WHERE id=?", args: [id] });
+		const lifecycle = await lifecycleFor(id);
+		await client.execute({
+			sql: "UPDATE murid_lifecycle SET needs_identity_review=1,status='keluar',nisn='000' WHERE id=?",
+			args: [lifecycle.id]
+		});
+		await insert('murid_identity_review', {
+			sekolah_id: school,
+			identity_uid: lifecycle.identity_key.slice(4),
+			legacy_keys: JSON.stringify(['nisn:000']),
+			reason: 'Status lama memakai identitas bersama',
+			evidence: JSON.stringify({ muridIds: [id] })
+		});
+		reviewEntries.push({ id, lifecycle });
+	}
+	const [reviewTarget, reviewOther] = reviewEntries;
+	const reviewData = await registry.loadStudentRegistry(event('/murid/pasif?q=QA+Identitas'));
+	assert.equal(reviewData.registry.students.filter((row) => row.review === 1).length, 2);
+	const reviewInput = { lifecycleIds: reviewTarget.lifecycle.id };
+	const reviewWarning = await purge(event('/murid/pasif?/purge', operator, reviewInput));
+	assert.equal(reviewWarning.placementWarning?.nama, 'QA Identitas Untuk Dihapus');
+	const deletedReview = await purge(
+		event('/murid/pasif?/purge', operator, {
+			...reviewInput,
+			placementFingerprint: reviewWarning.placementWarning.fingerprint
+		})
+	);
+	assert.equal(deletedReview.purgedLifecycleId, reviewTarget.lifecycle.id);
+	assert.equal(
+		(
+			await client.execute({
+				sql: 'SELECT id FROM murid WHERE id=?',
+				args: [reviewTarget.id]
+			})
+		).rows.length,
+		0
+	);
+	assert.equal((await lifecycleFor(reviewOther.id)).needs_identity_review, 1);
+	const remainingReviews = (
+		await client.execute({
+			sql: 'SELECT identity_uid FROM murid_identity_review WHERE sekolah_id=? AND legacy_keys=?',
+			args: [school, JSON.stringify(['nisn:000'])]
+		})
+	).rows;
+	assert.deepEqual(
+		remainingReviews.map((row) => row.identity_uid),
+		[reviewOther.lifecycle.identity_key.slice(4)]
+	);
+	console.log(
+		'PASS: Purging an entry under review preserves other students sharing its legacy NISN.'
+	);
 	await client.execute({
 		sql: "UPDATE murid SET foto='qa/photo.jpg',qr_token='qa-preserved-token' WHERE id=?",
 		args: [waiting]
@@ -1158,11 +1337,7 @@ try {
 		assert.deepEqual(await record('asrama_evaluasi_nilai', grade), preservedGrade);
 		assert.deepEqual(await record('asrama_evaluasi_catatan', note), preservedNote);
 		const passiveAfterDelete = await registry.loadStudentRegistry(event('/murid/pasif'));
-		assert(
-			passiveAfterDelete.registry.students.some(
-				(row) => row.id === testStudent && row.kamar_id === null
-			)
-		);
+		assert(!passiveAfterDelete.registry.students.some((row) => row.id === testStudent));
 		const allAfterDelete = await registry.loadStudentRegistry(event('/murid/semua'));
 		assert(
 			allAfterDelete.registry.students
@@ -1206,6 +1381,10 @@ try {
 			(cause) => cause.status === 409
 		);
 		const destination = await createEmptyDorm('Asrama Tujuan Uji');
+		const availableResidents = await registry.loadStudentRegistry(
+			event(`/murid/asrama?kamar_id=${destination.id}`)
+		);
+		assert(availableResidents.registry.candidates.some((row) => row.id === testStudent));
 		const move = {
 			kamarId: destination.id,
 			tanggal: today,

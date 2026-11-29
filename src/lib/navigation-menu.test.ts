@@ -23,7 +23,7 @@ test('arsip dan alumni tersedia melalui Semua Murid tanpa menu terpisah', () => 
 	const paths = navigationLeaves(appMenuItems).map((item) => item.path);
 	assert(paths.includes('/murid/semua'));
 	assert(!paths.includes('/murid/arsip'));
-	assert(paths.includes('/murid/arsip/rapor'));
+	assert(!paths.includes('/murid/arsip/rapor'));
 });
 test('menu semester dan izin sama untuk daftar, pencarian, favorit, dan dock', () => {
 	const admin = { id: 1, type: 'admin', permissions: [] } as unknown as AuthUser;

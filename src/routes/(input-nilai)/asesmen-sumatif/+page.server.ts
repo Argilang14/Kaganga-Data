@@ -1,3 +1,4 @@
+import { canManageClassAcademics } from '$lib/server/academic-assessment-access';
 import { getAksesMapelUser } from '$lib/server/mapel-access';
 import { canAccessExportClass } from '$lib/server/class-export-access';
 import { error } from '@sveltejs/kit';
@@ -7,7 +8,6 @@ import {
 	tableAsesmenSumatif,
 	tableMataPelajaran,
 	tableMurid,
-	tableAuthUserMataPelajaran
 } from '$lib/server/db/schema';
 import { redirect } from '@sveltejs/kit';
 import { and, asc, eq, inArray, sql } from 'drizzle-orm';
@@ -187,241 +187,21 @@ export async function load({ parent, url, depends, locals }) {
 	if (
 		!user ||
 		!locals.sekolah ||
-		!(await canAccessExportClass(user, locals.sekolah.id, kelasAktif.id))
+		!(await canAccessExportClass(user, locals.sekolah.id, kelasAktif.id, {
+			includeGuardians: false, includeLegacyTeaching: true
+		}))
 	)
 		error(403, 'Kelas di luar penugasan.');
-	if (isRestrictedTeacher(user, kelasAktif.id) && user) {
-		const access = await getAksesMapelUser(user, kelasAktif.id);
-		mapelRecords = mapelRecords.filter(
-			(m) => access.ids.has(m.id) || access.names.has(normalizeText(m.nama))
-		);
-	}
+	const canManage = await canManageClassAcademics(user, locals.sekolah.id, kelasAktif.id);
+	const access = canManage ? null : await getAksesMapelUser(user, kelasAktif.id);
+	if (access) mapelRecords = mapelRecords.filter((mapel) => access.ids.has(mapel.id));
 
-	// Restrict for 'user' accounts assigned to mata pelajaran.
-	// First check join table auth_user_mata_pelajaran for multi-mapel support,
-	// then fallback to legacy mataPelajaranId field if join table is empty.
-	// IMPORTANT: Match by mapel name (since same subject can exist in different classes)
-	const maybeUser = user as unknown as
-		{ id?: number; type?: string; mataPelajaranId?: number } | undefined;
-	const assignedMapelIds = new Set<number>();
-
-	if (maybeUser && isRestrictedTeacher(maybeUser, kelasAktif.id) && maybeUser.id) {
-		try {
-			// Try to fetch from join table (multi-mapel)
-			const multiMapels = await db.query.tableAuthUserMataPelajaran.findMany({
-				columns: { mataPelajaranId: true },
-				where: eq(tableAuthUserMataPelajaran.authUserId, maybeUser.id)
-			});
-
-			if (multiMapels.length > 0) {
-				// User has multi-mapel assignments
-				// Fetch the actual mapel records to get their names
-				const assignedMapelRecords = await db.query.tableMataPelajaran.findMany({
-					columns: { id: true, nama: true },
-					where: inArray(
-						tableMataPelajaran.id,
-						multiMapels.map((m) => m.mataPelajaranId)
-					)
-				});
-
-				// Build a set of allowed mapel names (normalize for comparison)
-				const allowedNames = new Set(assignedMapelRecords.map((m) => normalizeText(m.nama)));
-
-				// Check if any assigned mapel is an agama variant
-				let hasAgamaVariant = false;
-				for (const record of assignedMapelRecords) {
-					const norm = normalizeText(record.nama);
-					if (
-						norm.startsWith('pendidikan agama') &&
-						!norm.includes(normalizeText(AGAMA_BASE_SUBJECT))
-					) {
-						hasAgamaVariant = true;
-						break;
-					}
-				}
-
-				// Check for PKS variants
-				const pksVariantValues = new Set(
-					Object.values(PKS_VARIANT_MAP).map((v) => normalizeText(v))
-				);
-				let hasPksVariant = false;
-				for (const record of assignedMapelRecords) {
-					const norm = normalizeText(record.nama);
-					if (pksVariantValues.has(norm)) {
-						hasPksVariant = true;
-						break;
-					}
-				}
-
-				// If has agama variant, also add the parent agama mapel name
-				if (hasAgamaVariant) {
-					allowedNames.add(normalizeText(AGAMA_BASE_SUBJECT));
-				}
-
-				// If has PKS variant, also add the parent PKS mapel name
-				if (hasPksVariant) {
-					allowedNames.add(normalizeText(PKS_BASE_SUBJECT));
-				}
-
-				// Filter current kelas' mapel by name match
-				mapelRecords = mapelRecords.filter((r) => {
-					const rNorm = normalizeText(r.nama);
-					const allowed = allowedNames.has(rNorm);
-					return allowed;
-				});
-			} else if (maybeUser.mataPelajaranId) {
-				// Fallback: check legacy single mataPelajaranId
-				const assignedId = Number(maybeUser.mataPelajaranId);
-				assignedMapelIds.add(assignedId);
-				const assigned = await db.query.tableMataPelajaran.findFirst({
-					columns: { id: true, nama: true },
-					where: eq(tableMataPelajaran.id, assignedId)
-				});
-				if (assigned && assigned.nama) {
-					const norm = normalizeText(assigned.nama);
-					// If the assigned mapel matches any known agama variant name,
-					// show all agama variants (special case for agama teachers)
-					const agamaVariantValues = new Set(
-						Object.values(AGAMA_VARIANT_MAP).map((v) => normalizeText(v))
-					);
-					const pksVariantValues = new Set(
-						Object.values(PKS_VARIANT_MAP).map((v) => normalizeText(v))
-					);
-					if (agamaVariantValues.has(norm)) {
-						// Allow all agama variants
-						mapelRecords = mapelRecords.filter((r) => {
-							const rNorm = normalizeText(r.nama);
-							return rNorm === normalizeText(AGAMA_BASE_SUBJECT) || agamaVariantValues.has(rNorm);
-						});
-					} else if (pksVariantValues.has(norm)) {
-						// Allow all PKS variants
-						mapelRecords = mapelRecords.filter((r) => {
-							const rNorm = normalizeText(r.nama);
-							return rNorm === normalizeText(PKS_BASE_SUBJECT) || pksVariantValues.has(rNorm);
-						});
-					} else {
-						mapelRecords = mapelRecords.filter((r) => normalizeText(r.nama) === norm);
-					}
-				} else {
-					mapelRecords = mapelRecords.filter((r) => r.id === assignedId);
-				}
-			}
-		} catch {
-			// Silently handle error
-		}
-	}
-
+	const allowedAgamaForUser = access
+		? Object.entries(AGAMA_VARIANT_MAP).find(([, name]) =>
+				mapelRecords.some((record) => normalizeText(record.nama) === normalizeText(name))
+			)?.[0] ?? null
+		: null;
 	const mapelByName = new Map(mapelRecords.map((record) => [normalizeText(record.nama), record]));
-
-	// Determine if the logged-in user is assigned to mata pelajaran.
-	// For multi-mapel: pick the first one as assignedLocalMapelId (used for display).
-	// assignedIsAgamaVariant is set if any of the assigned mapel is agama variant.
-	let assignedLocalMapelId: number | null = null;
-	let assignedIsAgamaVariant = false;
-	if (maybeUser && isRestrictedTeacher(maybeUser, kelasAktif.id)) {
-		// Check multi-mapel first
-		if (assignedMapelIds.size > 0) {
-			// Pick first assigned mapel from the filtered list
-			const firstAssignedId = Array.from(assignedMapelIds)[0];
-			const found = mapelRecords.find((r) => r.id === firstAssignedId);
-			if (found) {
-				assignedLocalMapelId = found.id;
-				const norm = normalizeText(found.nama);
-				assignedIsAgamaVariant =
-					(norm.startsWith('pendidikan agama') && norm !== normalizeText(AGAMA_BASE_SUBJECT)) ||
-					(norm.startsWith('pendalaman kitab suci') && norm !== normalizeText(PKS_BASE_SUBJECT));
-			}
-		} else if (maybeUser.mataPelajaranId) {
-			// Fallback to legacy single mapel
-			try {
-				const assigned = await db.query.tableMataPelajaran.findFirst({
-					columns: { id: true, nama: true },
-					where: eq(tableMataPelajaran.id, Number(maybeUser.mataPelajaranId))
-				});
-				if (assigned && assigned.nama) {
-					const norm = normalizeText(assigned.nama);
-					assignedIsAgamaVariant =
-						(norm.startsWith('pendidikan agama') && norm !== normalizeText(AGAMA_BASE_SUBJECT)) ||
-						(norm.startsWith('pendalaman kitab suci') && norm !== normalizeText(PKS_BASE_SUBJECT));
-					const found = mapelRecords.find((r) => normalizeText(r.nama) === norm);
-					if (found) assignedLocalMapelId = found.id;
-				} else {
-					const foundById = mapelRecords.find((r) => r.id === Number(maybeUser.mataPelajaranId));
-					if (foundById) assignedLocalMapelId = foundById.id;
-				}
-			} catch {
-				// Silently handle error
-			}
-		}
-	}
-
-	// Derive human readable agama labels for the assigned agama-variant(s).
-	// Support both multi-mapel (join table) and legacy single-mapel.
-	const allowedAgamaVariants = new Set<string>();
-	if (maybeUser && isRestrictedTeacher(maybeUser, kelasAktif.id) && maybeUser.id) {
-		try {
-			// First try multi-mapel from join table
-			const multiMapels = await db.query.tableAuthUserMataPelajaran.findMany({
-				columns: { mataPelajaranId: true },
-				where: eq(tableAuthUserMataPelajaran.authUserId, maybeUser.id)
-			});
-
-			if (multiMapels.length > 0) {
-				// Get mapel names from join table assignments
-				const assignedMapels = await db.query.tableMataPelajaran.findMany({
-					columns: { id: true, nama: true },
-					where: inArray(
-						tableMataPelajaran.id,
-						multiMapels.map((m) => m.mataPelajaranId)
-					)
-				});
-
-				for (const mapel of assignedMapels) {
-					const nm = normalizeText(mapel.nama);
-					if (nm.includes('katolik')) allowedAgamaVariants.add('Katolik');
-					else if (nm.includes('kristen') || nm.includes('protestan'))
-						allowedAgamaVariants.add('Kristen');
-					else if (nm.includes('islam')) allowedAgamaVariants.add('Islam');
-					else if (nm.includes('hindu')) allowedAgamaVariants.add('Hindu');
-					else if (nm.includes('buddha') || nm.includes('budha') || nm.includes('buddhist'))
-						allowedAgamaVariants.add('Buddha');
-					else if (
-						nm.includes('khonghucu') ||
-						nm.includes('konghucu') ||
-						nm.includes('khong hu cu')
-					)
-						allowedAgamaVariants.add('Khonghucu');
-				}
-			} else if (maybeUser.mataPelajaranId) {
-				// Fallback: check legacy single mataPelajaranId
-				const assignedRec = await db.query.tableMataPelajaran.findFirst({
-					columns: { id: true, nama: true },
-					where: eq(tableMataPelajaran.id, Number(maybeUser.mataPelajaranId))
-				});
-				if (assignedRec && assignedRec.nama) {
-					const nm = normalizeText(assignedRec.nama);
-					if (nm.includes('katolik')) allowedAgamaVariants.add('Katolik');
-					else if (nm.includes('kristen') || nm.includes('protestan'))
-						allowedAgamaVariants.add('Kristen');
-					else if (nm.includes('islam')) allowedAgamaVariants.add('Islam');
-					else if (nm.includes('hindu')) allowedAgamaVariants.add('Hindu');
-					else if (nm.includes('buddha') || nm.includes('budha') || nm.includes('buddhist'))
-						allowedAgamaVariants.add('Buddha');
-					else if (
-						nm.includes('khonghucu') ||
-						nm.includes('konghucu') ||
-						nm.includes('khong hu cu')
-					)
-						allowedAgamaVariants.add('Khonghucu');
-				}
-			}
-		} catch {
-			// Silently handle error
-		}
-	}
-
-	const allowedAgamaForUser =
-		allowedAgamaVariants.size > 0 ? Array.from(allowedAgamaVariants)[0] : null;
 
 	let agamaBaseMapel: (typeof mapelRecords)[number] | null = null;
 	let pksBaseMapel: (typeof mapelRecords)[number] | null = null;
@@ -468,36 +248,12 @@ export async function load({ parent, url, depends, locals }) {
 	}
 
 	const requestedValue = url.searchParams.get('mapel_id');
-	let selectedMapelValue = requestedValue ?? null;
-
-	// If requestedValue is a numeric ID that matches an agama or PKS variant,
-	// convert it to the special value ('agama' or 'pks')
-	if (selectedMapelValue) {
-		const requestedId = Number(selectedMapelValue);
-		if (Number.isInteger(requestedId) && requestedId > 0) {
-			const requestedRecord = mapelRecords.find((r) => r.id === requestedId);
-			if (requestedRecord) {
-				// Check if it's an agama variant
-				if (isAgamaSubject(requestedRecord.nama)) {
-					// Use special 'agama' value for all agama variants
-					selectedMapelValue = AGAMA_MAPEL_VALUE;
-				} else if (isPksSubject(requestedRecord.nama)) {
-					// Use special 'pks' value for all PKS variants
-					selectedMapelValue = PKS_MAPEL_VALUE;
-				}
-			}
-		}
-	}
-
-	if (!selectedMapelValue && assignedLocalMapelId) {
-		selectedMapelValue = String(assignedLocalMapelId);
-	}
-	if (selectedMapelValue && !mapelOptions.some((option) => option.value === selectedMapelValue)) {
-		selectedMapelValue = null;
-	}
-	if (!selectedMapelValue && mapelOptions.length) {
-		selectedMapelValue = mapelOptions[0].value;
-	}
+	const requestedMapel = mapelRecords.find((row) => String(row.id) === requestedValue);
+	const requestedOption = requestedMapel && isAgamaSubject(requestedMapel.nama)
+		? AGAMA_MAPEL_VALUE
+		: requestedMapel && isPksSubject(requestedMapel.nama) ? PKS_MAPEL_VALUE : requestedValue;
+	const selectedMapelValue = mapelOptions.find((option) => option.value === requestedOption)?.value
+		?? mapelOptions[0]?.value ?? null;
 
 	const isAgamaSelected = selectedMapelValue === AGAMA_MAPEL_VALUE;
 	const isPksSelected = selectedMapelValue === PKS_MAPEL_VALUE;
@@ -664,39 +420,7 @@ export async function load({ parent, url, depends, locals }) {
 			: null;
 
 		const canAccess = (() => {
-			if (!isRestrictedTeacher(maybeUser, kelasAktif.id)) return true;
-
-			// If agama is selected and user has assigned agama variants, restrict by agama
-			if (isAgamaSelected && allowedAgamaVariants.size > 0) {
-				const muridVariant = resolveAgamaVariantName(murid.agama);
-				const muridAgamaDisplay = muridVariant
-					? (() => {
-							const nm = normalizeText(muridVariant);
-							if (nm.includes('katolik')) return 'Katolik';
-							else if (nm.includes('kristen') || nm.includes('protestan')) return 'Kristen';
-							else if (nm.includes('islam')) return 'Islam';
-							else if (nm.includes('hindu')) return 'Hindu';
-							else if (nm.includes('buddha') || nm.includes('budha') || nm.includes('buddhist'))
-								return 'Buddha';
-							else if (
-								nm.includes('khonghucu') ||
-								nm.includes('konghucu') ||
-								nm.includes('khong hu cu')
-							)
-								return 'Khonghucu';
-							return null;
-						})()
-					: null;
-
-				// Allow access only if murid's agama is in user's assigned agama variants
-				const allowed = muridAgamaDisplay && allowedAgamaVariants.has(muridAgamaDisplay);
-				return allowed ?? false;
-			}
-
-			// For non-agama mapel, check standard assignment
-			if (!assignedIsAgamaVariant) return true;
-			if (!assignedLocalMapelId) return false;
-			return targetMapelId === assignedLocalMapelId;
+			return !access || (targetMapelId != null && access.ids.has(targetMapelId));
 		})();
 
 		const bobotLingkup = Number(locals.sekolah?.sumatifBobotLingkup ?? 60);
@@ -744,4 +468,3 @@ export async function load({ parent, url, depends, locals }) {
 	};
 }
 import { activeMuridFilter } from '$lib/server/murid-query';
-import { isRestrictedTeacher } from '$lib/access-position';

@@ -1,10 +1,14 @@
+import { fail, isHttpError } from '@sveltejs/kit';
+import { listCurriculumClassSubjects, prepareCurriculumCatalog } from '$lib/server/mapel-kurikulum';
 import db from '$lib/server/db';
 import { normMapelName, pilihIndukPembelajaran } from '$lib/server/dapodik';
 import { ensureAgamaMapelForClasses } from '$lib/server/mapel-agama';
-import { getAksesMapelUser, needsMapelFilter } from '$lib/server/mapel-access';
-import { canManageKelas } from '$lib/server/kelas-manage';
+import { getAksesMapelUser } from '$lib/server/mapel-access';
+import { hasRole } from '$lib/user-role';
+import { canManageClassAcademics } from '$lib/server/academic-assessment-access';
 import {
 	tableMataPelajaran,
+	tableMapelKurikulumLink,
 	tableTujuanPembelajaran,
 	tableKelas,
 	tableAuthUserMataPelajaran,
@@ -27,7 +31,7 @@ const AGAMA_PARENT_NAME = 'Pendidikan Agama dan Budi Pekerti';
 const PKS_PARENT_NAME = 'Pendalaman Kitab Suci';
 
 async function canManageImportUrutan(user: App.Locals['user'], sekolahId: number | undefined, kelasId: number | null) {
-	return Boolean(sekolahId && kelasId && await canManageKelas(user, sekolahId, kelasId));
+	return Boolean(sekolahId && kelasId && await canManageClassAcademics(user, sekolahId, kelasId));
 }
 
 type MapelRow = { id: number; nama: string | null };
@@ -79,14 +83,10 @@ const JENIS_URUTAN = [
 	'mulok'
 ] as const;
 
-export async function load({ depends, url, parent }) {
+export async function load({ depends, url, parent, locals }) {
 	depends('app:mapel');
 	const { kelasAktif, daftarKelas, user } = await parent();
 	const daftarKelasEntries = daftarKelas as Array<{ id: number }> | undefined;
-	const kelasIdsForEnsure = daftarKelasEntries?.map((kelas) => kelas.id) ?? [];
-	await ensureAgamaMapelForClasses(kelasIdsForEnsure);
-	// PKS tidak lagi otomatis ditambahkan, pengguna harus menambahkannya secara manual via tombol "Tambah PKS"
-	// await ensurePksMapelForClasses(kelasIdsForEnsure);
 	const fromQuery = url.searchParams.get('kelas_id');
 	const kelasCandidate = fromQuery ? Number(fromQuery) : (kelasAktif?.id ?? null);
 	const kelasId =
@@ -94,36 +94,21 @@ export async function load({ depends, url, parent }) {
 			? kelasCandidate
 			: null;
 
+	const canManage = Boolean(kelasId && locals.sekolah &&
+		await canManageClassAcademics(locals.user, locals.sekolah.id, kelasId));
+	if (canManage && kelasId) await ensureAgamaMapelForClasses([kelasId]);
+
 	let mapel = kelasId
 		? await db.query.tableMataPelajaran.findMany({
 				where: eq(tableMataPelajaran.kelasId, kelasId)
 			})
 		: [];
 
-	// If the current user is a 'user' role OR a 'wali_kelas' accessing a non-owned kelas,
-	// filter to show only assigned mata pelajaran (ID, nama lintas kelas,
-	// keluarga agama/PKS, dan sub pembelajaran induknya).
-	const u = user as unknown as {
-		id?: number;
-		type?: string;
-		mataPelajaranId?: number;
-		kelasId?: number | null;
-	};
-	if (needsMapelFilter(u, kelasId)) {
-		if (u.id) {
-			try {
-				const akses = await getAksesMapelUser(
-					{ id: u.id, mataPelajaranId: u.mataPelajaranId },
-					kelasId
-				);
-				mapel = mapel.filter(
-					(m) => akses.ids.has(m.id) || akses.names.has((m.nama || '').trim().toLowerCase())
-				);
-			} catch (err) {
-				// on error, don't block page — fallback to existing mapel list
-				console.warn('[intrakurikuler] Failed to resolve assigned mapel', err);
-			}
-		}
+	if (!canManage && kelasId && locals.user && hasRole(locals.user, 'user')) {
+		const access = await getAksesMapelUser(locals.user, kelasId);
+		mapel = mapel.filter((item) => access.ids.has(item.id));
+	} else if (!canManage) {
+		mapel = [];
 	}
 
 	const tpCountByMapelId = new Map<number, number>();
@@ -286,7 +271,7 @@ export async function load({ depends, url, parent }) {
 	}
 
 	const mapelTampil = mapelWithIndicator.filter(
-		(item) => !AGAMA_VARIANT_NAME_SET.has(item.nama) && !PKS_VARIANT_NAME_SET.has(item.nama)
+		(item) => !canManage || (!AGAMA_VARIANT_NAME_SET.has(item.nama) && !PKS_VARIANT_NAME_SET.has(item.nama))
 	);
 
 	const jenisIndex = (jenis: string | null | undefined) => {
@@ -309,15 +294,29 @@ export async function load({ depends, url, parent }) {
 	]);
 	const adaDataDapodik = Boolean(referensiDapodik || pembelajaranDapodik);
 
+	let curriculumOptions: Awaited<ReturnType<typeof listCurriculumClassSubjects>> = [];
+	let curriculumMessage = '';
+	if (canManage && kelasId && locals.sekolah) {
+		try {
+			const level = await prepareCurriculumCatalog(locals.sekolah.id, kelasId);
+			curriculumOptions = await listCurriculumClassSubjects(db, locals.sekolah.id, kelasId, level);
+		} catch (cause) {
+			if (!isHttpError(cause, 409)) throw cause;
+			curriculumMessage = cause.body.message;
+		}
+	}
+
 	return {
 		kelasId,
+		canManage,
+		curriculumOptions,
+		curriculumMessage,
 		mapel: { daftarMapel },
 		adaDataDapodik
 	};
 }
 
 import { readBufferToAoA, writeAoaToBuffer } from '$lib/utils/excel.js';
-import { fail } from '@sveltejs/kit';
 import { asc } from 'drizzle-orm';
 import { cookieNames } from '$lib/utils';
 
@@ -336,6 +335,38 @@ function isXlsxMime(type: string | null | undefined) {
 }
 
 export const actions = {
+	async tarik_mapel({ request, locals }) {
+		const form = await request.formData();
+		const classId = Number(form.get('kelasId'));
+		const masterId = Number(form.get('masterId'));
+		const schoolId = locals.sekolah?.id;
+		if (!Number.isSafeInteger(classId) || !Number.isSafeInteger(masterId) || classId < 1 || masterId < 1)
+			return fail(400, { fail: 'Pilih kelas dan mata pelajaran.' });
+		if (!schoolId || !(await canManageClassAcademics(locals.user, schoolId, classId)))
+			return fail(403, { fail: 'Kelas berada di luar penugasan pengelolaan mapel.' });
+		const level = await prepareCurriculumCatalog(schoolId, classId);
+		return db.transaction(async (tx) => {
+			const choices = await listCurriculumClassSubjects(tx, schoolId, classId, level);
+			const choice = choices.find((row) => row.id === masterId);
+			if (!choice) return fail(409, { fail: 'Mapel sudah ditarik atau tidak tersedia untuk kelas ini.' });
+			if (choice.needsReview) return fail(409, { fail: 'Periksa kode dan nama mapel lama sebelum menautkannya.' });
+			let classSubjectId = choice.existingId;
+			if (classSubjectId === null) {
+				const [row] = await tx.insert(tableMataPelajaran).values({
+					kelasId: classId,
+					nama: choice.nama,
+					kode: choice.kode,
+					jenis: choice.kategori === 'muatan_lokal' ? 'mulok' : 'wajib'
+				}).returning({ id: tableMataPelajaran.id });
+				classSubjectId = row.id;
+			}
+			await tx.insert(tableMapelKurikulumLink).values({
+				mataPelajaranId: classSubjectId, jadwalMapelId: masterId
+			});
+			return { message: 'Mata pelajaran Kurikulum berhasil ditautkan ke kelas.' };
+		});
+	},
+
 	async import_mapel({ request, cookies, locals }) {
 		const kelasIdCookie = cookies.get(cookieNames.ACTIVE_KELAS_ID) || null;
 		const kelasId = kelasIdCookie ? Number(kelasIdCookie) : null;
@@ -595,12 +626,15 @@ export const actions = {
 		return { message: parts.join(' ') };
 	},
 
-	async export_mapel({ cookies }) {
+	async export_mapel({ cookies, locals }) {
 		const kelasIdCookie = cookies.get('active_kelas_id') || cookies.get('ACTIVE_KELAS_ID') || null;
 		const kelasId = kelasIdCookie ? Number(kelasIdCookie) : null;
 		if (!kelasId || !Number.isFinite(kelasId)) {
 			return fail(400, { fail: 'Pilih kelas aktif terlebih dahulu.' });
 		}
+
+		if (!locals.sekolah || !(await canManageClassAcademics(locals.user, locals.sekolah.id, kelasId)))
+			return fail(403, { fail: 'Kelas berada di luar penugasan pengelolaan mapel.' });
 
 		// fetch mapel and their tujuan
 		const mapelRows = await db.query.tableMataPelajaran.findMany({

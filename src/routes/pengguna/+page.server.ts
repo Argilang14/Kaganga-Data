@@ -394,7 +394,7 @@ export const actions = {
 
 		if (mataPelajaranIds.length) {
 			const validMapel = await db
-				.select({ id: tableMataPelajaran.id })
+				.select({ id: tableMataPelajaran.id, kelasId: tableMataPelajaran.kelasId })
 				.from(tableMataPelajaran)
 				.innerJoin(tableKelas, eq(tableMataPelajaran.kelasId, tableKelas.id))
 				.where(
@@ -403,6 +403,10 @@ export const actions = {
 			if (new Set(validMapel.map((item) => item.id)).size !== mataPelajaranIds.length) {
 				return fail(400, { message: 'Mata pelajaran tidak valid untuk sekolah aktif' });
 			}
+			if (validMapel.some((item) => !kelasIds.includes(item.kelasId))) {
+				return fail(400, { message: 'Pilih kelas mengajar untuk setiap mata pelajaran yang ditugaskan.' });
+			}
+
 		}
 
 		if (kelasIds.length) {
@@ -589,7 +593,7 @@ export const actions = {
 
 		if (mataPelajaranIds.length) {
 			const validMapel = await db
-				.select({ id: tableMataPelajaran.id })
+				.select({ id: tableMataPelajaran.id, kelasId: tableMataPelajaran.kelasId })
 				.from(tableMataPelajaran)
 				.innerJoin(tableKelas, eq(tableMataPelajaran.kelasId, tableKelas.id))
 				.where(
@@ -598,6 +602,10 @@ export const actions = {
 			if (new Set(validMapel.map((item) => item.id)).size !== mataPelajaranIds.length) {
 				return fail(400, { message: 'Mata pelajaran tidak valid untuk sekolah aktif' });
 			}
+			if (validMapel.some((item) => !kelasIds.includes(item.kelasId))) {
+				return fail(400, { message: 'Pilih kelas mengajar untuk setiap mata pelajaran yang ditugaskan.' });
+			}
+
 		}
 		if (kelasIds.length) {
 			const validKelas = await db

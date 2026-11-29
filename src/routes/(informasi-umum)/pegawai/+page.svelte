@@ -4,6 +4,7 @@
 	import { preloadData, pushState } from '$app/navigation';
 	import Icon from '$lib/components/icon.svelte';
 	import DetailPegawai from '$lib/components/pegawai/DetailPegawai.svelte';
+	import '$lib/components/gender-row.css';
 	import { toast } from '$lib/components/toast.svelte';
 	import type { SubmitFunction } from '@sveltejs/kit';
 	import type { ComponentProps } from 'svelte';
@@ -158,10 +159,15 @@
 		const keys = ['ArrowLeft', 'ArrowRight', 'Home', 'End'];
 		if (!keys.includes(event.key)) return;
 		event.preventDefault();
-		formActiveTab = event.key === 'Home' ? 0 : event.key === 'End' ? formTabs.length - 1
-			: (index + (event.key === 'ArrowRight' ? 1 : -1) + formTabs.length) % formTabs.length;
+		formActiveTab =
+			event.key === 'Home'
+				? 0
+				: event.key === 'End'
+					? formTabs.length - 1
+					: (index + (event.key === 'ArrowRight' ? 1 : -1) + formTabs.length) % formTabs.length;
 		(event.currentTarget as HTMLElement).parentElement
-			?.querySelector<HTMLButtonElement>(`#pegawai-form-tab-${formActiveTab}`)?.focus();
+			?.querySelector<HTMLButtonElement>(`#pegawai-form-tab-${formActiveTab}`)
+			?.focus();
 	}
 
 	function nextFormTab() {
@@ -308,16 +314,38 @@
 			<p class="text-base-content/70 mt-1 text-sm">Guru dan tenaga kependidikan sekolah.</p>
 		</div>
 		<div class="flex shrink-0 max-sm:w-full">
-			<button class="btn btn-soft rounded-r-none shadow-none max-sm:flex-1" type="button" onclick={openCreateModal}>
+			<button
+				class="btn btn-soft rounded-r-none shadow-none max-sm:flex-1"
+				type="button"
+				onclick={openCreateModal}
+			>
 				<Icon name="plus" />
 				Tambah Pegawai
 			</button>
 			<details class="dropdown dropdown-end" bind:this={excelDropdown}>
-				<summary class="btn btn-soft rounded-l-none shadow-none" aria-label="Menu data Excel pegawai" title="Menu data Excel pegawai"><Icon name="down" /></summary>
-				<ul class="dropdown-content menu bg-base-100 border-base-300 z-30 mt-2 w-56 rounded-lg border p-2 shadow-lg">
-					<li><a href="/api/pegawai/template" onclick={closeExcelDropdown}><Icon name="download" /> Download Template</a></li>
-					<li><button type="button" onclick={openImportDialog}><Icon name="import" /> Import Data Pegawai</button></li>
-					<li><a href="/api/pegawai/export" onclick={closeExcelDropdown}><Icon name="export" /> Export Data Pegawai</a></li>
+				<summary
+					class="btn btn-soft rounded-l-none shadow-none"
+					aria-label="Menu data Excel pegawai"
+					title="Menu data Excel pegawai"><Icon name="down" /></summary
+				>
+				<ul
+					class="dropdown-content menu bg-base-100 border-base-300 z-30 mt-2 w-56 rounded-lg border p-2 shadow-lg"
+				>
+					<li>
+						<a href="/api/pegawai/template" onclick={closeExcelDropdown}
+							><Icon name="download" /> Download Template</a
+						>
+					</li>
+					<li>
+						<button type="button" onclick={openImportDialog}
+							><Icon name="import" /> Import Data Pegawai</button
+						>
+					</li>
+					<li>
+						<a href="/api/pegawai/export" onclick={closeExcelDropdown}
+							><Icon name="export" /> Export Data Pegawai</a
+						>
+					</li>
 				</ul>
 			</details>
 		</div>
@@ -387,31 +415,42 @@
 			</select>
 		</label>
 		<div class="col-span-2 flex items-end gap-2 lg:col-span-1">
-			<button class="btn btn-soft flex-1 shadow-none" type="submit"><Icon name="search" /> Filter</button>
-			<a href="/pegawai" class="btn btn-soft shadow-none" title="Reset filter" aria-label="Reset filter pegawai"><Icon name="repeat" /></a>
+			<button class="btn btn-soft flex-1 shadow-none" type="submit"
+				><Icon name="search" /> Filter</button
+			>
+			<a
+				href="/pegawai"
+				class="btn btn-soft shadow-none"
+				title="Reset filter"
+				aria-label="Reset filter pegawai"><Icon name="repeat" /></a
+			>
 		</div>
 	</form>
 
 	<div class="bg-base-100 overflow-hidden rounded-md shadow-md">
 		{#if selectedIds.length}
-		<div
-			class="border-base-200 bg-base-200/50 flex items-center justify-between gap-3 border-b px-3 py-2"
-		>
-			<p class="text-sm font-medium" aria-live="polite">{selectedIds.length} pegawai dipilih</p>
-			<form
-				method="POST"
-				action="?/deleteBulk"
-				use:enhance={bulkDeleteEnhance}
-				onsubmit={confirmBulkDelete}
+			<div
+				class="border-base-200 bg-base-200/50 flex items-center justify-between gap-3 border-b px-3 py-2"
 			>
-				{#each selectedIds as id (id)}
-					<input type="hidden" name="ids" value={id} />
-				{/each}
-				<button class="btn btn-error btn-soft btn-sm" type="submit" disabled={!selectedIds.length}>
-					<Icon name="del" /> Hapus Terpilih
-				</button>
-			</form>
-		</div>
+				<p class="text-sm font-medium" aria-live="polite">{selectedIds.length} pegawai dipilih</p>
+				<form
+					method="POST"
+					action="?/deleteBulk"
+					use:enhance={bulkDeleteEnhance}
+					onsubmit={confirmBulkDelete}
+				>
+					{#each selectedIds as id (id)}
+						<input type="hidden" name="ids" value={id} />
+					{/each}
+					<button
+						class="btn btn-error btn-soft btn-sm"
+						type="submit"
+						disabled={!selectedIds.length}
+					>
+						<Icon name="del" /> Hapus Terpilih
+					</button>
+				</form>
+			</div>
 		{/if}
 		<div class="overflow-x-auto">
 			<table class="pegawai-table table min-w-[760px]">
@@ -445,7 +484,13 @@
 				</thead>
 				<tbody>
 					{#each pegawaiList as pegawai, index (pegawai.id)}
-						<tr class="hover:bg-base-200/40 transition-colors">
+						{@const gender =
+							pegawai.jenisKelamin === 'laki-laki'
+								? 'L'
+								: pegawai.jenisKelamin === 'perempuan'
+									? 'P'
+									: undefined}
+						<tr class="hover:bg-base-200/40 transition-colors" data-gender={gender}>
 							<td>
 								<input
 									class="checkbox"
@@ -458,6 +503,8 @@
 							<td>{(currentPage - 1) * (data.page?.perPage ?? 20) + index + 1}</td>
 							<td>
 								<div class="break-words font-medium">{pegawai.nama}</div>
+								{#if gender}<span class="sr-only">{gender === 'L' ? 'Laki-laki' : 'Perempuan'}</span
+									>{/if}
 								<div class="text-base-content/60 mt-0.5 text-xs">NIP {pegawai.nip}</div>
 							</td>
 							<td>{jenisLabels[pegawai.jenis] ?? pegawai.jenis}</td>
@@ -603,7 +650,12 @@
 	</dialog>
 {/if}
 
-<dialog class="modal" bind:this={formDialog} aria-labelledby="pegawai-form-title" aria-describedby="pegawai-form-description">
+<dialog
+	class="modal"
+	bind:this={formDialog}
+	aria-labelledby="pegawai-form-title"
+	aria-describedby="pegawai-form-description"
+>
 	<div class="pegawai-form-modal modal-box flex w-full max-w-2xl flex-col p-4">
 		<h3 id="pegawai-form-title" class="shrink-0 text-xl font-bold">
 			{selectedPegawai ? 'Formulir Edit Pegawai Manual' : 'Formulir Tambah Pegawai Manual'}
@@ -611,7 +663,11 @@
 		<p id="pegawai-form-description" class="text-base-content/60 mt-1 shrink-0 text-sm">
 			Isi data pokok pegawai. Jika belum punya NIP, boleh isi tanda minus (-).
 		</p>
-		<div class="bg-base-200 mt-4 flex shrink-0 gap-1 overflow-x-auto rounded-md p-1" role="tablist" aria-label="Bagian biodata pegawai">
+		<div
+			class="bg-base-200 mt-4 flex shrink-0 gap-1 overflow-x-auto rounded-md p-1"
+			role="tablist"
+			aria-label="Bagian biodata pegawai"
+		>
 			{#each formTabs as tab, index (tab)}
 				<button
 					type="button"
@@ -639,256 +695,287 @@
 		>
 			<input type="hidden" name="id" value={selectedPegawai?.id ?? ''} />
 			<div class="min-h-0 flex-1 overflow-y-auto p-1">
-				<div id="pegawai-form-panel-0" role="tabpanel" aria-labelledby="pegawai-form-tab-0" tabindex="0" class="grid gap-3 sm:grid-cols-2" class:hidden={formActiveTab !== 0}>
-				<label class="form-control gap-2"
-					><span class="label-text font-medium">Nama Pegawai</span><input
-						class="input input-bordered w-full"
-						name="nama"
-						value={selectedPegawai?.nama ?? ''}
-						placeholder="Contoh: Adis Munandar"
-						required
-					/></label
+				<div
+					id="pegawai-form-panel-0"
+					role="tabpanel"
+					aria-labelledby="pegawai-form-tab-0"
+					tabindex="0"
+					class="grid gap-3 sm:grid-cols-2"
+					class:hidden={formActiveTab !== 0}
 				>
-				<label class="form-control gap-2"
-					><span class="label-text font-medium">NIP</span><input
-						class="input input-bordered w-full"
-						name="nip"
-						value={selectedPegawai?.nip ?? ''}
-						placeholder="Contoh: 198... atau -"
-						required
-					/></label
-				>
-				<label class="form-control gap-2"
-					><span class="label-text font-medium">NIK</span><input
-						class="input input-bordered w-full"
-						name="nik"
-						value={selectedPegawai?.nik ?? ''}
-						inputmode="numeric"
-					/></label
-				>
-				<label class="form-control gap-2"
-					><span class="label-text font-medium">NUPTK</span><input
-						class="input input-bordered w-full"
-						name="nuptk"
-						value={selectedPegawai?.nuptk ?? ''}
-					/></label
-				>
-				<label class="form-control gap-2"
-					><span class="label-text font-medium">Jenis Pegawai</span><select
-						class="select select-bordered w-full"
-						name="jenis"
-						>{#each data.options.jenis as jenis (jenis)}<option
-								value={jenis}
-								selected={(selectedPegawai?.jenis ?? 'guru') === jenis}>{jenisLabels[jenis]}</option
-							>{/each}</select
-					></label
-				>
-				<label class="form-control gap-2"
-					><span class="label-text font-medium">Status</span><select
-						class="select select-bordered w-full"
-						name="status"
-						>{#each data.options.status as status (status)}<option
-								value={status}
-								selected={(selectedPegawai?.status ?? 'aktif') === status}
-								>{statusLabels[status]}</option
-							>{/each}</select
-					></label
-				>
-				<label class="form-control gap-2"
-					><span class="label-text font-medium">Jenis Kelamin</span><select
-						class="select select-bordered w-full"
-						name="jenisKelamin"
-						><option value="">Belum diisi</option><option
-							value="laki-laki"
-							selected={selectedPegawai?.jenisKelamin === 'laki-laki'}>Laki-laki</option
-						><option value="perempuan" selected={selectedPegawai?.jenisKelamin === 'perempuan'}
-							>Perempuan</option
-						></select
-					></label
-				>
-				<label class="form-control gap-2"
-					><span class="label-text font-medium">Tempat Lahir</span><input
-						class="input input-bordered w-full"
-						name="tempatLahir"
-						value={selectedPegawai?.tempatLahir ?? ''}
-					/></label
-				>
-				<label class="form-control gap-2"
-					><span class="label-text font-medium">Tanggal Lahir</span><input
-						class="input input-bordered w-full"
-						type="date"
-						name="tanggalLahir"
-						value={selectedPegawai?.tanggalLahir ?? ''}
-					/></label
-				>
-				<label class="form-control gap-2"
-					><span class="label-text font-medium">Agama</span><input
-						class="input input-bordered w-full"
-						name="agama"
-						value={selectedPegawai?.agama ?? ''}
-					/></label
-				>
-				<label class="form-control gap-2"
-					><span class="label-text font-medium">Status Perkawinan</span><select
-						class="select select-bordered w-full"
-						name="statusPerkawinan"
-						><option value="">Belum diisi</option
-						>{#each ['Belum Kawin', 'Kawin', 'Cerai Hidup', 'Cerai Mati'] as status (status)}<option
-								value={status}
-								selected={selectedPegawai?.statusPerkawinan === status}>{status}</option
-							>{/each}</select
-					></label
-				>
+					<label class="form-control gap-2"
+						><span class="label-text font-medium">Nama Pegawai</span><input
+							class="input input-bordered w-full"
+							name="nama"
+							value={selectedPegawai?.nama ?? ''}
+							placeholder="Contoh: Adis Munandar"
+							required
+						/></label
+					>
+					<label class="form-control gap-2"
+						><span class="label-text font-medium">NIP</span><input
+							class="input input-bordered w-full"
+							name="nip"
+							value={selectedPegawai?.nip ?? ''}
+							placeholder="Contoh: 198... atau -"
+							required
+						/></label
+					>
+					<label class="form-control gap-2"
+						><span class="label-text font-medium">NIK</span><input
+							class="input input-bordered w-full"
+							name="nik"
+							value={selectedPegawai?.nik ?? ''}
+							inputmode="numeric"
+						/></label
+					>
+					<label class="form-control gap-2"
+						><span class="label-text font-medium">NUPTK</span><input
+							class="input input-bordered w-full"
+							name="nuptk"
+							value={selectedPegawai?.nuptk ?? ''}
+						/></label
+					>
+					<label class="form-control gap-2"
+						><span class="label-text font-medium">Jenis Pegawai</span><select
+							class="select select-bordered w-full"
+							name="jenis"
+							>{#each data.options.jenis as jenis (jenis)}<option
+									value={jenis}
+									selected={(selectedPegawai?.jenis ?? 'guru') === jenis}
+									>{jenisLabels[jenis]}</option
+								>{/each}</select
+						></label
+					>
+					<label class="form-control gap-2"
+						><span class="label-text font-medium">Status</span><select
+							class="select select-bordered w-full"
+							name="status"
+							>{#each data.options.status as status (status)}<option
+									value={status}
+									selected={(selectedPegawai?.status ?? 'aktif') === status}
+									>{statusLabels[status]}</option
+								>{/each}</select
+						></label
+					>
+					<label class="form-control gap-2"
+						><span class="label-text font-medium">Jenis Kelamin</span><select
+							class="select select-bordered w-full"
+							name="jenisKelamin"
+							><option value="">Belum diisi</option><option
+								value="laki-laki"
+								selected={selectedPegawai?.jenisKelamin === 'laki-laki'}>Laki-laki</option
+							><option value="perempuan" selected={selectedPegawai?.jenisKelamin === 'perempuan'}
+								>Perempuan</option
+							></select
+						></label
+					>
+					<label class="form-control gap-2"
+						><span class="label-text font-medium">Tempat Lahir</span><input
+							class="input input-bordered w-full"
+							name="tempatLahir"
+							value={selectedPegawai?.tempatLahir ?? ''}
+						/></label
+					>
+					<label class="form-control gap-2"
+						><span class="label-text font-medium">Tanggal Lahir</span><input
+							class="input input-bordered w-full"
+							type="date"
+							name="tanggalLahir"
+							value={selectedPegawai?.tanggalLahir ?? ''}
+						/></label
+					>
+					<label class="form-control gap-2"
+						><span class="label-text font-medium">Agama</span><input
+							class="input input-bordered w-full"
+							name="agama"
+							value={selectedPegawai?.agama ?? ''}
+						/></label
+					>
+					<label class="form-control gap-2"
+						><span class="label-text font-medium">Status Perkawinan</span><select
+							class="select select-bordered w-full"
+							name="statusPerkawinan"
+							><option value="">Belum diisi</option
+							>{#each ['Belum Kawin', 'Kawin', 'Cerai Hidup', 'Cerai Mati'] as status (status)}<option
+									value={status}
+									selected={selectedPegawai?.statusPerkawinan === status}>{status}</option
+								>{/each}</select
+						></label
+					>
 				</div>
-				<div id="pegawai-form-panel-2" role="tabpanel" aria-labelledby="pegawai-form-tab-2" tabindex="0" class="grid gap-3 sm:grid-cols-2" class:hidden={formActiveTab !== 2}>
-				<label class="form-control gap-2"
-					><span class="label-text font-medium">Jabatan</span><input
-						class="input input-bordered w-full"
-						name="jabatan"
-						value={selectedPegawai?.jabatan ?? ''}
-						placeholder="Contoh: Wali Kelas X-A"
-					/></label
+				<div
+					id="pegawai-form-panel-2"
+					role="tabpanel"
+					aria-labelledby="pegawai-form-tab-2"
+					tabindex="0"
+					class="grid gap-3 sm:grid-cols-2"
+					class:hidden={formActiveTab !== 2}
 				>
-				<label class="form-control gap-2"
-					><span class="label-text font-medium">Status Kepegawaian</span><input
-						class="input input-bordered w-full"
-						name="statusKepegawaian"
-						value={selectedPegawai?.statusKepegawaian ?? ''}
-						placeholder="Contoh: PNS, PPPK, Honorer"
-					/></label
-				>
-				<label class="form-control gap-2"
-					><span class="label-text font-medium">Tanggal Mulai Kerja</span><input
-						class="input input-bordered w-full"
-						type="date"
-						name="tanggalMulaiKerja"
-						value={selectedPegawai?.tanggalMulaiKerja ?? ''}
-					/></label
-				>
-				<label class="form-control gap-2"
-					><span class="label-text font-medium">Unit Penempatan</span><input
-						class="input input-bordered w-full"
-						name="unitPenempatan"
-						value={selectedPegawai?.unitPenempatan ?? ''}
-					/></label
-				>
-				<label class="form-control gap-2"
-					><span class="label-text font-medium">Pangkat/Golongan</span><input
-						class="input input-bordered w-full"
-						name="pangkatGolongan"
-						value={selectedPegawai?.pangkatGolongan ?? ''}
-					/></label
-				>
-				<label class="form-control gap-2"
-					><span class="label-text font-medium">Nomor SK</span><input
-						class="input input-bordered w-full"
-						name="nomorSk"
-						value={selectedPegawai?.nomorSk ?? ''}
-					/></label
-				>
-				<label class="form-control gap-2"
-					><span class="label-text font-medium">Tanggal SK</span><input
-						class="input input-bordered w-full"
-						type="date"
-						name="tanggalSk"
-						value={selectedPegawai?.tanggalSk ?? ''}
-					/></label
-				>
+					<label class="form-control gap-2"
+						><span class="label-text font-medium">Jabatan</span><input
+							class="input input-bordered w-full"
+							name="jabatan"
+							value={selectedPegawai?.jabatan ?? ''}
+							placeholder="Contoh: Wali Kelas X-A"
+						/></label
+					>
+					<label class="form-control gap-2"
+						><span class="label-text font-medium">Status Kepegawaian</span><input
+							class="input input-bordered w-full"
+							name="statusKepegawaian"
+							value={selectedPegawai?.statusKepegawaian ?? ''}
+							placeholder="Contoh: PNS, PPPK, Honorer"
+						/></label
+					>
+					<label class="form-control gap-2"
+						><span class="label-text font-medium">Tanggal Mulai Kerja</span><input
+							class="input input-bordered w-full"
+							type="date"
+							name="tanggalMulaiKerja"
+							value={selectedPegawai?.tanggalMulaiKerja ?? ''}
+						/></label
+					>
+					<label class="form-control gap-2"
+						><span class="label-text font-medium">Unit Penempatan</span><input
+							class="input input-bordered w-full"
+							name="unitPenempatan"
+							value={selectedPegawai?.unitPenempatan ?? ''}
+						/></label
+					>
+					<label class="form-control gap-2"
+						><span class="label-text font-medium">Pangkat/Golongan</span><input
+							class="input input-bordered w-full"
+							name="pangkatGolongan"
+							value={selectedPegawai?.pangkatGolongan ?? ''}
+						/></label
+					>
+					<label class="form-control gap-2"
+						><span class="label-text font-medium">Nomor SK</span><input
+							class="input input-bordered w-full"
+							name="nomorSk"
+							value={selectedPegawai?.nomorSk ?? ''}
+						/></label
+					>
+					<label class="form-control gap-2"
+						><span class="label-text font-medium">Tanggal SK</span><input
+							class="input input-bordered w-full"
+							type="date"
+							name="tanggalSk"
+							value={selectedPegawai?.tanggalSk ?? ''}
+						/></label
+					>
 				</div>
-				<div id="pegawai-form-panel-1" role="tabpanel" aria-labelledby="pegawai-form-tab-1" tabindex="0" class="grid gap-3 sm:grid-cols-2" class:hidden={formActiveTab !== 1}>
-				<label class="form-control gap-2"
-					><span class="label-text font-medium">Telepon</span><input
-						class="input input-bordered w-full"
-						name="telepon"
-						value={selectedPegawai?.telepon ?? ''}
-						placeholder="Contoh: 08..."
-					/></label
+				<div
+					id="pegawai-form-panel-1"
+					role="tabpanel"
+					aria-labelledby="pegawai-form-tab-1"
+					tabindex="0"
+					class="grid gap-3 sm:grid-cols-2"
+					class:hidden={formActiveTab !== 1}
 				>
-				<label class="form-control gap-2"
-					><span class="label-text font-medium">Email</span><input
-						class="input input-bordered w-full"
-						type="email"
-						name="email"
-						value={selectedPegawai?.email ?? ''}
-						placeholder="Contoh: guru@sekolah.sch.id"
-					/></label
-				>
-				<label class="form-control gap-2 md:col-span-2"
-					><span class="label-text font-medium">Alamat</span><textarea
-						class="textarea textarea-bordered min-h-20 w-full"
-						name="alamat">{selectedPegawai?.alamat ?? ''}</textarea
-					></label
-				>
-				<label class="form-control gap-2"
-					><span class="label-text font-medium">Desa/Kelurahan</span><input
-						class="input input-bordered w-full"
-						name="desa"
-						value={selectedPegawai?.desa ?? ''}
-					/></label
-				>
-				<label class="form-control gap-2"
-					><span class="label-text font-medium">Kecamatan</span><input
-						class="input input-bordered w-full"
-						name="kecamatan"
-						value={selectedPegawai?.kecamatan ?? ''}
-					/></label
-				>
-				<label class="form-control gap-2"
-					><span class="label-text font-medium">Kabupaten/Kota</span><input
-						class="input input-bordered w-full"
-						name="kabupaten"
-						value={selectedPegawai?.kabupaten ?? ''}
-					/></label
-				>
-				<label class="form-control gap-2"
-					><span class="label-text font-medium">Provinsi</span><input
-						class="input input-bordered w-full"
-						name="provinsi"
-						value={selectedPegawai?.provinsi ?? ''}
-					/></label
-				>
-				<label class="form-control gap-2"
-					><span class="label-text font-medium">Kode Pos</span><input
-						class="input input-bordered w-full"
-						name="kodePos"
-						value={selectedPegawai?.kodePos ?? ''}
-						inputmode="numeric"
-					/></label
-				>
+					<label class="form-control gap-2"
+						><span class="label-text font-medium">Telepon</span><input
+							class="input input-bordered w-full"
+							name="telepon"
+							value={selectedPegawai?.telepon ?? ''}
+							placeholder="Contoh: 08..."
+						/></label
+					>
+					<label class="form-control gap-2"
+						><span class="label-text font-medium">Email</span><input
+							class="input input-bordered w-full"
+							type="email"
+							name="email"
+							value={selectedPegawai?.email ?? ''}
+							placeholder="Contoh: guru@sekolah.sch.id"
+						/></label
+					>
+					<label class="form-control gap-2 md:col-span-2"
+						><span class="label-text font-medium">Alamat</span><textarea
+							class="textarea textarea-bordered min-h-20 w-full"
+							name="alamat">{selectedPegawai?.alamat ?? ''}</textarea
+						></label
+					>
+					<label class="form-control gap-2"
+						><span class="label-text font-medium">Desa/Kelurahan</span><input
+							class="input input-bordered w-full"
+							name="desa"
+							value={selectedPegawai?.desa ?? ''}
+						/></label
+					>
+					<label class="form-control gap-2"
+						><span class="label-text font-medium">Kecamatan</span><input
+							class="input input-bordered w-full"
+							name="kecamatan"
+							value={selectedPegawai?.kecamatan ?? ''}
+						/></label
+					>
+					<label class="form-control gap-2"
+						><span class="label-text font-medium">Kabupaten/Kota</span><input
+							class="input input-bordered w-full"
+							name="kabupaten"
+							value={selectedPegawai?.kabupaten ?? ''}
+						/></label
+					>
+					<label class="form-control gap-2"
+						><span class="label-text font-medium">Provinsi</span><input
+							class="input input-bordered w-full"
+							name="provinsi"
+							value={selectedPegawai?.provinsi ?? ''}
+						/></label
+					>
+					<label class="form-control gap-2"
+						><span class="label-text font-medium">Kode Pos</span><input
+							class="input input-bordered w-full"
+							name="kodePos"
+							value={selectedPegawai?.kodePos ?? ''}
+							inputmode="numeric"
+						/></label
+					>
 				</div>
-				<div id="pegawai-form-panel-3" role="tabpanel" aria-labelledby="pegawai-form-tab-3" tabindex="0" class="grid gap-3 sm:grid-cols-2" class:hidden={formActiveTab !== 3}>
-				<label class="form-control gap-2"
-					><span class="label-text font-medium">Nama Kontak</span><input
-						class="input input-bordered w-full"
-						name="kontakDaruratNama"
-						value={selectedPegawai?.kontakDaruratNama ?? ''}
-					/></label
+				<div
+					id="pegawai-form-panel-3"
+					role="tabpanel"
+					aria-labelledby="pegawai-form-tab-3"
+					tabindex="0"
+					class="grid gap-3 sm:grid-cols-2"
+					class:hidden={formActiveTab !== 3}
 				>
-				<label class="form-control gap-2"
-					><span class="label-text font-medium">Hubungan</span><input
-						class="input input-bordered w-full"
-						name="kontakDaruratHubungan"
-						value={selectedPegawai?.kontakDaruratHubungan ?? ''}
-					/></label
-				>
-				<label class="form-control gap-2"
-					><span class="label-text font-medium">Telepon Darurat</span><input
-						class="input input-bordered w-full"
-						name="kontakDaruratTelepon"
-						value={selectedPegawai?.kontakDaruratTelepon ?? ''}
-					/></label
-				>
-				<label class="form-control gap-2 md:col-span-2"
-					><span class="label-text font-medium">Catatan</span><textarea
-						class="textarea textarea-bordered min-h-24 w-full"
-						name="catatan"
-						placeholder="Catatan tambahan jika diperlukan"
-						>{selectedPegawai?.catatan ?? ''}</textarea
-					></label
-				>
+					<label class="form-control gap-2"
+						><span class="label-text font-medium">Nama Kontak</span><input
+							class="input input-bordered w-full"
+							name="kontakDaruratNama"
+							value={selectedPegawai?.kontakDaruratNama ?? ''}
+						/></label
+					>
+					<label class="form-control gap-2"
+						><span class="label-text font-medium">Hubungan</span><input
+							class="input input-bordered w-full"
+							name="kontakDaruratHubungan"
+							value={selectedPegawai?.kontakDaruratHubungan ?? ''}
+						/></label
+					>
+					<label class="form-control gap-2"
+						><span class="label-text font-medium">Telepon Darurat</span><input
+							class="input input-bordered w-full"
+							name="kontakDaruratTelepon"
+							value={selectedPegawai?.kontakDaruratTelepon ?? ''}
+						/></label
+					>
+					<label class="form-control gap-2 md:col-span-2"
+						><span class="label-text font-medium">Catatan</span><textarea
+							class="textarea textarea-bordered min-h-24 w-full"
+							name="catatan"
+							placeholder="Catatan tambahan jika diperlukan"
+							>{selectedPegawai?.catatan ?? ''}</textarea
+						></label
+					>
 				</div>
 			</div>
-			<div class="border-base-200 mt-4 flex shrink-0 flex-wrap items-center justify-between gap-2 border-t pt-3">
+			<div
+				class="border-base-200 mt-4 flex shrink-0 flex-wrap items-center justify-between gap-2 border-t pt-3"
+			>
 				<button class="btn" type="button" onclick={() => formDialog?.close()}>Batal</button>
 				<div class="flex gap-2">
 					{#if formActiveTab > 0}
@@ -910,15 +997,34 @@
 	<form method="dialog" class="modal-backdrop"><button>close</button></form>
 </dialog>
 
-<dialog class="modal" bind:this={importDialog} onclose={closeImportDialog} aria-labelledby="pegawai-import-title">
-	<div class="modal-box w-full p-4" class:max-w-2xl={!importPreview} class:max-w-4xl={!!importPreview}>
+<dialog
+	class="modal"
+	bind:this={importDialog}
+	onclose={closeImportDialog}
+	aria-labelledby="pegawai-import-title"
+>
+	<div
+		class="modal-box w-full p-4"
+		class:max-w-2xl={!importPreview}
+		class:max-w-4xl={!!importPreview}
+	>
 		<h3 id="pegawai-import-title" class="text-xl font-bold">Import Data Pegawai</h3>
 		<p class="text-base-content/70 mt-1 text-sm">
-			Data lama dicocokkan melalui NIP dan NIK. Identitas yang bertentangan harus diperiksa terlebih dahulu.
+			Data lama dicocokkan melalui NIP dan NIK. Identitas yang bertentangan harus diperiksa terlebih
+			dahulu.
 		</p>
 		<div class="mt-4 grid grid-cols-3 gap-2 text-center text-xs">
-			<div class="bg-primary text-primary-content rounded-md px-2 py-2 font-semibold">1. Pilih File</div>
-			<div class="rounded-md px-2 py-2 font-semibold" class:bg-primary={!!importPreview} class:text-primary-content={!!importPreview} class:bg-base-200={!importPreview}>2. Periksa</div>
+			<div class="bg-primary text-primary-content rounded-md px-2 py-2 font-semibold">
+				1. Pilih File
+			</div>
+			<div
+				class="rounded-md px-2 py-2 font-semibold"
+				class:bg-primary={!!importPreview}
+				class:text-primary-content={!!importPreview}
+				class:bg-base-200={!importPreview}
+			>
+				2. Periksa
+			</div>
 			<div class="bg-base-200 rounded-md px-2 py-2 font-semibold">3. Simpan</div>
 		</div>
 		<form
@@ -931,15 +1037,15 @@
 		>
 			<label class="block space-y-2">
 				<span class="text-sm font-medium">File pegawai</span>
-			<input
-				class="file-input file-input-bordered w-full"
-				type="file"
-				name="file"
-				accept=".xlsx,.csv"
-				disabled={importBusy}
-				onchange={resetImportPreview}
-				required
-			/>
+				<input
+					class="file-input file-input-bordered w-full"
+					type="file"
+					name="file"
+					accept=".xlsx,.csv"
+					disabled={importBusy}
+					onchange={resetImportPreview}
+					required
+				/>
 			</label>
 			<p class="text-base-content/55 text-xs">
 				XLSX Kaganga atau CSV Guru/Tendik Setara. Maksimal 5 MB dan 2.000 pegawai per file.
@@ -957,18 +1063,36 @@
 				{#if importPreview.sourceFormat?.startsWith('setara-')}
 					<div class="alert alert-info alert-soft text-sm" role="status">
 						<Icon name="info" />
-						<span>CSV {importPreview.sourceFormat === 'setara-guru' ? 'Guru' : 'Tendik'} Setara. Isian kosong tidak menimpa biodata lama. Nama, jenis, jabatan, dan status pegawai lama tetap. Mapel, NRG, RT/RW disimpan pada Catatan; akun dan penugasan tidak diubah.</span>
+						<span
+							>CSV {importPreview.sourceFormat === 'setara-guru' ? 'Guru' : 'Tendik'} Setara. Isian kosong
+							tidak menimpa biodata lama. Nama, jenis, jabatan, dan status pegawai lama tetap. Mapel,
+							NRG, RT/RW disimpan pada Catatan; akun dan penugasan tidak diubah.</span
+						>
 					</div>
 				{/if}
 				{#if importPreview.peringatan > 0}
 					<div class="alert alert-warning alert-soft text-sm" role="status">
-						<Icon name="warning" /><span>{importPreview.peringatan} baris memuat tanggal SK/TMT yang perlu diperiksa. Tanggal sumber tetap dipertahankan.</span>
+						<Icon name="warning" /><span
+							>{importPreview.peringatan} baris memuat tanggal SK/TMT yang perlu diperiksa. Tanggal sumber
+							tetap dipertahankan.</span
+						>
 					</div>
 				{/if}
 				{#if importPreview.bermasalah > 0 && importPreview.sourceFormat?.startsWith('setara-')}
-					<label class="border-warning/40 bg-warning/5 flex items-start gap-3 rounded-md border p-3 text-sm">
-						<input type="checkbox" name="skipInvalid" class="checkbox checkbox-sm mt-0.5 shrink-0" bind:checked={skipInvalid} disabled={importBusy} />
-						<span>Impor hanya baris valid. {importPreview.bermasalah} baris bermasalah dilewati dan tidak mengubah data lama.</span>
+					<label
+						class="border-warning/40 bg-warning/5 flex items-start gap-3 rounded-md border p-3 text-sm"
+					>
+						<input
+							type="checkbox"
+							name="skipInvalid"
+							class="checkbox checkbox-sm mt-0.5 shrink-0"
+							bind:checked={skipInvalid}
+							disabled={importBusy}
+						/>
+						<span
+							>Impor hanya baris valid. {importPreview.bermasalah} baris bermasalah dilewati dan tidak
+							mengubah data lama.</span
+						>
 					</label>
 				{/if}
 				<div class="border-base-200 rounded-md border">
@@ -998,7 +1122,10 @@
 					<div class="max-h-72 overflow-auto">
 						<table class="table-sm table min-w-[720px]">
 							<thead
-								><tr><th>Baris</th><th>Nama</th><th>NIP/NIK</th><th>Jenis</th><th>Status</th><th>Keterangan</th></tr
+								><tr
+									><th>Baris</th><th>Nama</th><th>NIP/NIK</th><th>Jenis</th><th>Status</th><th
+										>Keterangan</th
+									></tr
 								></thead
 							>
 							<tbody>
@@ -1006,7 +1133,10 @@
 									<tr>
 										<td>{row.rowNumber}</td>
 										<td class="font-medium">{row.nama || '-'}</td>
-										<td>{row.nip}<div class="text-base-content/55 text-xs">{row.nik || '-'}</div></td>
+										<td
+											>{row.nip}
+											<div class="text-base-content/55 text-xs">{row.nik || '-'}</div></td
+										>
 										<td>{jenisLabels[row.jenis] ?? row.jenis}</td>
 										<td
 											><span
@@ -1018,7 +1148,9 @@
 										>
 										<td class="text-xs">
 											{#if row.errors.length}<p class="text-error">{row.errors.join(' ')}</p>{/if}
-											{#if row.warnings.length}<p class="text-warning">{row.warnings.join(' ')}</p>{/if}
+											{#if row.warnings.length}<p class="text-warning">
+													{row.warnings.join(' ')}
+												</p>{/if}
 											{#if !row.errors.length && !row.warnings.length}-{/if}
 										</td>
 									</tr>
@@ -1040,17 +1172,27 @@
 					formaction="?/previewImport"
 					disabled={importBusy}
 				>
-					{#if importBusy}<span class="loading loading-spinner loading-sm"></span>{:else}<Icon name="eye" />{/if} Periksa Data
+					{#if importBusy}<span class="loading loading-spinner loading-sm"></span>{:else}<Icon
+							name="eye"
+						/>{/if} Periksa Data
 				</button>
 				<button
 					class="btn btn-primary"
 					type="submit"
 					formaction="?/importExcel"
-					disabled={importBusy || !importPreview || (importPreview.bermasalah > 0 && !skipInvalid) || (importPreview.baru + importPreview.perbarui === 0)}
+					disabled={importBusy ||
+						!importPreview ||
+						(importPreview.bermasalah > 0 && !skipInvalid) ||
+						importPreview.baru + importPreview.perbarui === 0}
 				>
 					<Icon name="import" /> Simpan Import
 				</button>
-				<button class="btn" type="button" disabled={importBusy} onclick={() => importDialog?.close()}>Batal</button>
+				<button
+					class="btn"
+					type="button"
+					disabled={importBusy}
+					onclick={() => importDialog?.close()}>Batal</button
+				>
 			</div>
 		</form>
 	</div>

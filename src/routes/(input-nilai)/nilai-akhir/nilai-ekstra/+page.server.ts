@@ -1,3 +1,4 @@
+import { assertClassGradeOverviewAccess } from '$lib/server/academic-assessment-access';
 import db from '$lib/server/db';
 import { ensureAsesmenEkstrakurikulerSchema } from '$lib/server/db/ensure-asesmen-ekstrakurikuler';
 import {
@@ -17,6 +18,7 @@ export async function load({ parent, url, locals, depends }) {
 	depends('app:nilai-akhir-ekstrakurikuler');
 	const meta: PageMeta = { title: 'Nilai Ekstrakurikuler' };
 	const { kelasAktif } = await parent();
+	if (kelasAktif?.id) await assertClassGradeOverviewAccess(locals, kelasAktif.id);
 
 	const sekolahId = locals.sekolah?.id ?? null;
 	if (!sekolahId) throw error(401, 'Sekolah aktif tidak ditemukan');

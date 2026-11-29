@@ -1,13 +1,16 @@
+import { assertAcademicSubjectAccess } from '$lib/server/academic-assessment-access';
 import type { RequestHandler } from './$types';
 import db from '$lib/server/db';
 import { tableTujuanPembelajaran } from '$lib/server/db/schema';
 import { eq } from 'drizzle-orm';
 
-export const GET: RequestHandler = async ({ params }) => {
+export const GET: RequestHandler = async ({ params, locals }) => {
 	const mapelId = Number(params.mapelId ?? NaN);
 	if (!Number.isInteger(mapelId) || mapelId <= 0) {
 		return new Response(JSON.stringify({ error: 'mapelId invalid' }), { status: 400 });
 	}
+
+	await assertAcademicSubjectAccess(locals, mapelId);
 
 	try {
 		// fetch tujuan rows for the mapel and build ordered groups by lingkupMateri

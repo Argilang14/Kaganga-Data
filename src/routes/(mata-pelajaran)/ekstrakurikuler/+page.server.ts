@@ -32,7 +32,7 @@ function isTableMissingError(error: unknown) {
 export async function load({ depends, parent, locals }) {
 	depends('app:ekstrakurikuler');
 	const { kelasAktif } = await parent();
-	if (kelasAktif?.id) await assertClassGradeOverviewAccess(locals, kelasAktif.id);
+	if (kelasAktif?.id) await assertClassGradeOverviewAccess(locals, kelasAktif.id, 'ekstrakurikuler');
 	const kelasId = kelasAktif?.id ?? null;
 
 	let ekstrakurikulerRaw: Awaited<ReturnType<typeof db.query.tableEkstrakurikuler.findMany>> = [];
@@ -76,7 +76,7 @@ export const actions = {
 			return fail(400, { fail: 'Kelas tidak valid' });
 		}
 
-		await assertClassGradeOverviewAccess(locals, kelasId);
+		await assertClassGradeOverviewAccess(locals, kelasId, 'ekstrakurikuler');
 
 		if (!nama) {
 			return fail(400, { fail: 'Nama ekstrakurikuler wajib diisi' });
@@ -120,7 +120,7 @@ export const actions = {
 			return fail(400, { fail: 'Kelas tidak valid' });
 		}
 
-		await assertClassGradeOverviewAccess(locals, kelasId);
+		await assertClassGradeOverviewAccess(locals, kelasId, 'ekstrakurikuler');
 
 		if (!nama) {
 			return fail(400, { fail: 'Nama ekstrakurikuler wajib diisi' });
@@ -176,7 +176,7 @@ export const actions = {
 			});
 			if (rows.length !== ids.length) return fail(404, { fail: 'Ekstrakurikuler tidak ditemukan.' });
 			for (const kelasId of new Set(rows.map((row) => row.kelasId)))
-				await assertClassGradeOverviewAccess(locals, kelasId);
+				await assertClassGradeOverviewAccess(locals, kelasId, 'ekstrakurikuler');
 			await db.delete(tableEkstrakurikuler).where(inArray(tableEkstrakurikuler.id, ids));
 			return { message: `${ids.length} ekstrakurikuler berhasil dihapus` };
 		} catch (error) {
@@ -194,7 +194,7 @@ export const actions = {
 			return fail(400, { fail: 'Pilih kelas aktif terlebih dahulu.' });
 		}
 
-		await assertClassGradeOverviewAccess(locals, kelasId);
+		await assertClassGradeOverviewAccess(locals, kelasId, 'ekstrakurikuler');
 
 		const MAX_IMPORT_FILE_SIZE = 2 * 1024 * 1024; // 2MB
 

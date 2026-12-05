@@ -8,7 +8,7 @@ import { cookieNames, findTitleByPath } from '$lib/utils.js';
 import { redirect } from '@sveltejs/kit';
 import type { LayoutServerLoad } from './$types';
 import { asc, eq, inArray } from 'drizzle-orm';
-import { isHomeroomPage, isHomeroomTeacher } from '$lib/homeroom-access';
+import { isHomeroomPage, isHomeroomTeacher, isTeachingClassPage } from '$lib/homeroom-access';
 import { getLegacyWaliKelasIds, isLegacyWaliKelas } from '$lib/server/legacy-wali-kelas';
 import { getAssignmentSummaries } from '$lib/server/assignment-summary';
 import { dormView, dormCookie } from '$lib/server/dormitory-access';
@@ -33,15 +33,15 @@ export const load: LayoutServerLoad = async ({ url, locals, cookies }) => {
 	if (sekolah && user) {
 		const ids = url.pathname.startsWith('/asesmen-martikulasi')
 			? await martikulasiClassIds(user, sekolah.id, academicContext?.activeSemesterId ?? null)
-			: isHomeroomPage(url.pathname) && isHomeroomTeacher(user) && !schoolWideAcademic(user)
+			: isHomeroomPage(url.pathname) && isHomeroomTeacher(user) && !schoolWideAcademic(user) &&
+					!isTeachingClassPage(url.pathname) &&
+					!(hasRole(user, 'waka_kesiswaan') && /^\/(ekstrakurikuler|nilai-ekstrakurikuler)(\/|$)/.test(url.pathname))
 				? await getLegacyWaliKelasIds(user, sekolah.id, academicContext?.activeSemesterId)
 				: await accessibleClassIds(
 						user,
 						sekolah.id,
 						academicContext?.activeSemesterId,
-						/^\/(intrakurikuler|asesmen-formatif|asesmen-sumatif|jurnal-mengajar|rpm)(\/|$)/.test(
-							url.pathname
-						)
+						isTeachingClassPage(url.pathname) || /^\/(jurnal-mengajar|rpm)(\/|$)/.test(url.pathname)
 							? 'academic'
 							: /^\/administrasi\/absensi(?:\/|$)/.test(url.pathname)
 								? 'attendance'
@@ -99,7 +99,7 @@ export const load: LayoutServerLoad = async ({ url, locals, cookies }) => {
 	// 2) If no explicit param, and the user is a wali_kelas, prefer their assigned kelas
 	if (!kelasAktif && user) {
 		const userWithType = user as { type?: string; kelasId?: number };
-		if (isLegacyWaliKelas(userWithType) && userWithType.kelasId) {
+		if (isLegacyWaliKelas(userWithType) && userWithType.kelasId && !isTeachingClassPage(url.pathname)) {
 			const waliKelasId = Number(userWithType.kelasId);
 			if (Number.isInteger(waliKelasId)) {
 				kelasAktif = daftarKelas.find((kelas) => kelas.id === waliKelasId) ?? null;
@@ -173,22 +173,26 @@ export const load: LayoutServerLoad = async ({ url, locals, cookies }) => {
 	}
 
 	// Set cookies AFTER all async operations are complete
-	const dorm = await dormView(
-		locals,
-		url.searchParams,
-		cookies,
-		url.pathname === '/administrasi/absensi/monitoring',
-		url.searchParams.get('riwayat') === '1' ||
-			url.pathname.startsWith('/cetak') ||
-			url.pathname === '/asrama/riwayat'
-	);
-	if (url.searchParams.has('kamar_id')) {
-		cookies.set(dormCookie, String(dorm.room?.id ?? 0), {
-			path: '/',
-			secure: locals.requestIsSecure ?? false,
-			httpOnly: true,
-			sameSite: 'lax'
-		});
+	const dormHistory =
+		url.searchParams.get('riwayat') === '1' || url.pathname === '/asrama/riwayat';
+	const currentDormPrint = url.pathname.startsWith('/cetak') && !dormHistory;
+	const dorm = await dormView(locals, url.searchParams, cookies, {
+		attendance: url.pathname === '/administrasi/absensi/monitoring',
+		includeDeleted: dormHistory,
+		currentPrint: currentDormPrint
+	});
+	const dormCookieOptions = {
+		path: '/',
+		secure: locals.requestIsSecure ?? false,
+		httpOnly: true,
+		sameSite: 'lax' as const
+	};
+	if (currentDormPrint && !dorm.room && cookies.get(dormCookie)) {
+		cookies.delete(dormCookie, dormCookieOptions);
+	} else if (url.searchParams.has('kamar_id') && dorm.room) {
+		cookies.set(dormCookie, String(dorm.room.id), dormCookieOptions);
+	} else if (url.searchParams.has('kamar_id') && !currentDormPrint) {
+		cookies.set(dormCookie, '0', dormCookieOptions);
 	}
 	const secure = locals.requestIsSecure ?? false;
 	if (kelasAktif) {

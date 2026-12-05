@@ -7,6 +7,8 @@ import db from '$lib/server/db';
 import { getStudentEducationIdentity } from '$lib/server/education-units';
 import { getPrincipalPrintSignatures } from '$lib/server/print-signatures';
 import type { RaporPrintData } from '$lib/server/pdf/templates/rapor';
+import { ensureKehadiranMuridSchema } from '$lib/server/db/ensure-dashboard-schema';
+import { ensureKehadiranHadirSchema } from '$lib/server/db/ensure-kehadiran-hadir';
 import { ensureCatatanWaliSchema } from '$lib/server/db/ensure-catatan-wali';
 import {
 	tableAsesmenEkstrakurikuler,
@@ -18,7 +20,7 @@ import {
 	tableMuridEkstrakurikuler,
 	tablePegawai
 } from '$lib/server/db/schema';
-import { parseRaporPeriode } from '$lib/rapor-params';
+import { parseParentSignatureChoice, parseRaporPeriode } from '$lib/rapor-params';
 import {
 	jenisMapel,
 	agamaMapelNames,
@@ -44,9 +46,8 @@ import {
 	composeAlamat,
 	formatTanggal,
 	fallbackTempat,
-	getLogoSrc as getBgLogoSrc
+	getLogoSrc
 } from '$lib/server/pdf/preview-utils';
-import { computeRaporAttendance } from '$lib/server/pdf/attendance-utils';
 
 const LOCALE_ID = 'id-ID';
 
@@ -153,6 +154,8 @@ export async function getRaporPreviewPayload({ locals, url }: RaporContext) {
 	}
 
 	await ensureCatatanWaliSchema();
+	await ensureKehadiranMuridSchema();
+	await ensureKehadiranHadirSchema();
 
 	const muridId = requireInteger('murid_id', url.searchParams.get('murid_id'));
 	await assertHomeroomDocumentAccess(locals, muridId);
@@ -179,6 +182,10 @@ export async function getRaporPreviewPayload({ locals, url }: RaporContext) {
 				}
 			},
 			semester: true,
+			ayah: { columns: { nama: true } },
+			ibu: { columns: { nama: true } },
+			wali: { columns: { nama: true } },
+			kehadiran: { columns: { hadir: true, sakit: true, izin: true, alfa: true } },
 			catatanWali: true,
 			statusAkhirRapor: true,
 			keputusan: {
@@ -248,6 +255,7 @@ export async function getRaporPreviewPayload({ locals, url }: RaporContext) {
 			with: {
 				tujuanPembelajaran: {
 					columns: {
+						mataPelajaranId: true,
 						deskripsi: true
 					}
 				}
@@ -276,7 +284,8 @@ export async function getRaporPreviewPayload({ locals, url }: RaporContext) {
 	const tujuanScoresByMapel = new Map<number, TujuanScoreEntry[]>();
 
 	for (const item of asesmenSumatifTujuan) {
-		const deskripsi = item.tujuanPembelajaran?.deskripsi?.trim();
+		if (item.tujuanPembelajaran?.mataPelajaranId !== item.mataPelajaranId) continue;
+		const deskripsi = item.tujuanPembelajaran.deskripsi.trim();
 		if (!deskripsi) continue;
 		const nilai = typeof item.nilai === 'number' && Number.isFinite(item.nilai) ? item.nilai : null;
 		if (nilai == null) continue;
@@ -368,8 +377,7 @@ export async function getRaporPreviewPayload({ locals, url }: RaporContext) {
 
 	const nilaiIntrakurikuler = asesmenSumatif
 		.filter((item) => {
-			// Filter basic requirement
-			if (!item.mataPelajaran) return false;
+			if (!item.mataPelajaran || item.mataPelajaran.kelasId !== murid.kelasId) return false;
 
 			const mapel = item.mataPelajaran;
 
@@ -416,14 +424,9 @@ export async function getRaporPreviewPayload({ locals, url }: RaporContext) {
 				displayName,
 				kelompok: jenisMapel[mapel.jenis] ?? null,
 				nilaiAkhir: formatNilai(isRTS ? (item.nilaiAkhirRts ?? null) : (item.nilaiAkhir ?? null)),
-				deskripsi: buildCapaianKompetensi(
-					muridNama,
-					tujuanScores,
-					mapel.kkm,
-					tpMode,
-					kritCukup,
-					kritBaik
-				)
+				deskripsi: tujuanScores.length
+					? buildCapaianKompetensi(muridNama, tujuanScores, mapel.kkm, tpMode, kritCukup, kritBaik)
+					: ''
 			};
 		})
 		.sort((a, b) => {
@@ -444,11 +447,7 @@ export async function getRaporPreviewPayload({ locals, url }: RaporContext) {
 			}
 			return a.displayName.localeCompare(b.displayName, LOCALE_ID);
 		})
-		.filter((entry) => {
-			// Sembunyikan mapel yang belum dinilai
-			// Hanya tampilkan jika ada nilai akhir dan deskripsi bukan "Belum ada penilaian sumatif."
-			return entry.nilaiAkhir !== '—' && entry.deskripsi !== 'Belum ada penilaian sumatif.';
-		})
+		.filter((entry) => entry.nilaiAkhir !== '—')
 		.map((entry) => ({
 			kelompok: entry.kelompok,
 			mataPelajaran: entry.displayName,
@@ -468,7 +467,8 @@ export async function getRaporPreviewPayload({ locals, url }: RaporContext) {
 
 	for (const item of asesmenEkstrakurikuler) {
 		const kegiatan = item.ekstrakurikuler;
-		if (!kegiatan) continue;
+		if (!kegiatan || kegiatan.kelasId !== murid.kelasId) continue;
+		if (item.tujuan?.ekstrakurikulerId !== kegiatan.id) continue;
 		if (!isEkstrakurikulerNilaiKategori(item.kategori)) continue;
 		const tujuan = item.tujuan?.deskripsi?.trim();
 		if (!tujuan) continue;
@@ -522,9 +522,10 @@ export async function getRaporPreviewPayload({ locals, url }: RaporContext) {
 		{ tujuan: string; entries: Map<DimensiProfilLulusanKey, NilaiKategori> }
 	>();
 	for (const item of asesmenKokurikuler) {
+		if (!item.kokurikuler || item.kokurikuler.kelasId !== murid.kelasId) continue;
 		if (!isKokurikulerNilaiKategori(item.kategori)) continue;
 		if (!isProfilDimensionKey(item.dimensi)) continue;
-		const tujuanSanitized = sanitizeTujuan(item.kokurikuler?.tujuan ?? null);
+		const tujuanSanitized = sanitizeTujuan(item.kokurikuler.tujuan);
 		const tujuanKey = buildTujuanKey(tujuanSanitized, item.dimensi);
 		const group = kokurikulerByTujuan.get(tujuanKey);
 		if (group) {
@@ -560,10 +561,17 @@ export async function getRaporPreviewPayload({ locals, url }: RaporContext) {
 
 	const hasKokurikuler = kokurikulerGroups.length > 0;
 
-	const ttdTanggal = formatTanggal(murid.semester?.tanggalBagiRaport);
+	const semesterData = murid.kelas?.semester ?? murid.semester;
+	const ttdTanggal = formatTanggal(semesterData?.tanggalBagiRaport);
 
-	const showBgLogo = url.searchParams.get('bg_logo') === '1';
-	const bgLogoSrc = showBgLogo ? await getBgLogoSrc(sekolah.id) : null;
+	const logoSrc = await getLogoSrc(sekolah.id);
+	const bgLogo = url.searchParams.get('bg_logo');
+	const showBgLogo = bgLogo === null ? Boolean(logoSrc) : bgLogo === '1';
+	const pilihanOrangTua = parseParentSignatureChoice(url.searchParams.get('ttd_wali'));
+	const namaOrangTua =
+		pilihanOrangTua === 'auto'
+			? [murid.ayah, murid.ibu, murid.wali].find((orang) => orang?.nama?.trim())?.nama
+			: murid[pilihanOrangTua]?.nama;
 
 	const waliKelasPegawai =
 		murid.kelas?.waliKelas ??
@@ -573,20 +581,19 @@ export async function getRaporPreviewPayload({ locals, url }: RaporContext) {
 				})
 			: null);
 
-	const semesterData = murid.kelas?.semester ?? murid.semester;
 	const education = await getStudentEducationIdentity(sekolah.id, murid.id);
-	const signatures = await getPrincipalPrintSignatures(sekolah.id, education.jenjang, waliKelasPegawai?.id, url.searchParams.get('school_marks') === '1');
-	const tahunAjaranData = murid.kelas?.tahunAjaran;
-	const computedKehadiran =
-		semesterData?.id && tahunAjaranData?.id
-			? await computeRaporAttendance(sekolah.id, tahunAjaranData.id, murid.id, semesterData)
-			: { sakit: 0, izin: 0, alfa: 0 };
+	const signatures = await getPrincipalPrintSignatures(
+		sekolah.id,
+		education.jenjang,
+		waliKelasPegawai?.id,
+		url.searchParams.get('school_marks') === '1'
+	);
 
 	const raporData: RaporPrintData = {
 		sekolah: {
 			nama: education.nama,
 			alamat: composeAlamat(sekolah),
-			bgLogoSrc,
+			logoSrc,
 			jenjangVariant: sekolah.jenjangVariant ?? null
 		},
 		showBgLogo,
@@ -602,15 +609,16 @@ export async function getRaporPreviewPayload({ locals, url }: RaporContext) {
 		},
 		periode: {
 			tahunPelajaran: murid.kelas?.tahunAjaran?.nama ?? murid.semester?.nama ?? '',
-			semester: murid.semester?.tipe
-				? murid.semester.tipe.charAt(0).toUpperCase() + murid.semester.tipe.slice(1)
-				: (murid.semester?.nama ?? '')
+			semester: semesterData?.tipe
+				? semesterData.tipe.charAt(0).toUpperCase() + semesterData.tipe.slice(1)
+				: (semesterData?.nama ?? '')
 		},
 		waliKelas: {
 			signatureUrl: signatures.teacher,
 			nama: waliKelasPegawai?.nama ?? '',
 			nip: waliKelasPegawai?.nip ?? null
 		},
+		orangTuaWali: { nama: namaOrangTua?.trim() ?? '' },
 		kepalaSekolah: {
 			signatureUrl: signatures.principal,
 			nama: sekolah.kepalaSekolah?.nama ?? '',
@@ -622,9 +630,10 @@ export async function getRaporPreviewPayload({ locals, url }: RaporContext) {
 		hasKokurikuler,
 		ekstrakurikuler,
 		ketidakhadiran: {
-			sakit: computedKehadiran.sakit,
-			izin: computedKehadiran.izin,
-			tanpaKeterangan: computedKehadiran.alfa
+			hadir: murid.kehadiran?.hadir ?? 0,
+			sakit: murid.kehadiran?.sakit ?? 0,
+			izin: murid.kehadiran?.izin ?? 0,
+			tanpaKeterangan: murid.kehadiran?.alfa ?? 0
 		},
 		catatanWali: murid.catatanWali?.catatan?.trim() ?? '',
 		statusAkhirRapor: {

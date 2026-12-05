@@ -25,6 +25,7 @@ import { canAccessExportClass } from '$lib/server/class-export-access';
 import { dormEvaluationContext } from '$lib/server/dorm-evaluation';
 import { recordServerHeartbeat, startMaintenanceScheduler } from '$lib/server/system-operations';
 import { isFullAccess } from '$lib/user-role';
+import { isTeachingClassPage } from '$lib/homeroom-access';
 import { hasSchoolWideOperationalAccess } from '$lib/access-position';
 import { effectivePermissions } from './routes/pengguna/permissions';
 import { attendanceGuard } from '$lib/server/attendance-guard';
@@ -225,7 +226,11 @@ const authGuard: Handle = async ({ event, resolve }) => {
 					const sekolahId = Number(u.sekolahId);
 					const hasAccess =
 						Number.isInteger(sekolahId) &&
-						(await canLegacyWaliKelasAccess(u, sekolahId, kelasIdNumber));
+						(isTeachingClassPage(event.url.pathname)
+							? await canAccessExportClass(u, sekolahId, kelasIdNumber, {
+									schoolWide: false, includeGuardians: false, includeLegacyTeaching: true
+								})
+							: await canLegacyWaliKelasAccess(u, sekolahId, kelasIdNumber));
 					if (!hasAccess) throw redirect(303, `/forbidden?required=kelas_id`);
 				} else if (u.type === 'wali_asuh') {
 					// Wali_asuh is per-student, not per-class — allow access to any class

@@ -1,4 +1,4 @@
-import { sharedStyles, formatValue, formatUpper, getTutwuriBwDataUri } from './shared';
+import { sharedStyles, formatValue, formatUpper, escapeHtmlText, getTutwuriBwDataUri } from './shared';
 import { printSignatureImage } from '$lib/print-signature-image';
 import { parseTingkat, lastGradeOfFase, isGraduatingFase, isGraduatingGrade } from '$lib/tingkat';
 
@@ -75,7 +75,10 @@ export interface RaporPrintData {
 }
 
 export function renderRaporHTML(data: RaporPrintData): string {
-	const bgLogoSrc = data.showBgLogo ? data.sekolah.bgLogoSrc || getTutwuriBwDataUri() : null;
+	const bgLogoSrc = data.showBgLogo
+		? data.sekolah.bgLogoSrc || data.sekolah.logoSrc || getTutwuriBwDataUri()
+		: null;
+	const parentName = data.orangTuaWali?.nama?.trim();
 
 	const isGenap =
 		data.periode.semester.toLowerCase().includes('genap') || data.periode.semester.includes('2');
@@ -536,7 +539,7 @@ ${
 				<td class="spacer-5"></td>
 			</tr>
 			<tr>
-				<td class="text-center">____________________</td>
+				<td class="text-center">${parentName ? escapeHtmlText(parentName) : '____________________'}</td>
 				<td class="text-center font-bold underline">${printSignatureImage(data.waliKelas.signatureUrl)}${data.waliKelas.nama}</td>
 			</tr>
 			${

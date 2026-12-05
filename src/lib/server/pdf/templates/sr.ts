@@ -1,4 +1,4 @@
-import { formatUpper, formatValue, getTutwuriBwDataUri } from './shared';
+import { escapeHtmlText, formatUpper, formatValue, getTutwuriBwDataUri } from './shared';
 import type { CoverPrintData } from './cover';
 import type { RaporPrintData } from './rapor';
 import { printSignatureImage } from '$lib/print-signature-image';
@@ -25,6 +25,8 @@ type BiodataSRData = {
 		tanggalLahir?: string | null;
 		jenisKelamin?: string | null;
 		agama?: string | null;
+		anakKe?: number | null;
+		tanggalMasuk?: string;
 		alamat?: {
 			jalan?: string | null;
 			kelurahan?: string | null;
@@ -34,6 +36,7 @@ type BiodataSRData = {
 		};
 	};
 	orangTua: {
+		kontak?: string;
 		ayah: { nama?: string | null; pekerjaan?: string | null };
 		ibu: { nama?: string | null; pekerjaan?: string | null };
 		alamat?: {
@@ -44,7 +47,7 @@ type BiodataSRData = {
 			provinsi?: string | null;
 		};
 	};
-	wali: { nama?: string | null; pekerjaan?: string | null; alamat?: string | null };
+	wali: { nama?: string | null; pekerjaan?: string | null; alamat?: string | null; kontak?: string };
 	ttd: {
 		tempat?: string | null;
 		tanggal?: string | null;
@@ -1313,7 +1316,9 @@ ${renderSRAcademicHeader(headerData)}
 }
 
 export function renderSRBiodataHTML(data: BiodataSRData): string {
-	const bgLogoSrc = data.showBgLogo ? data.sekolah.bgLogoSrc || getTutwuriBwDataUri() : null;
+	const bgLogoSrc = data.showBgLogo
+		? data.sekolah.bgLogoSrc || data.sekolah.logoSrc || getTutwuriBwDataUri()
+		: null;
 	const muridAlamat = data.murid.alamat ?? {};
 	const orangTuaAlamat = data.orangTua.alamat ?? {};
 	const address = [
@@ -1348,13 +1353,13 @@ export function renderSRBiodataHTML(data: BiodataSRData): string {
 		renderSRBioRow('4.', 'Jenis Kelamin', formatValue(data.murid.jenisKelamin)),
 		renderSRBioRow('5.', 'Agama', formatValue(data.murid.agama)),
 		renderSRBioRow('6.', 'Status dalam Keluarga', '-'),
-		renderSRBioRow('7.', 'Anak ke', '-'),
+		renderSRBioRow('7.', 'Anak ke', data.murid.anakKe == null ? '-' : String(data.murid.anakKe)),
 		renderSRBioRow('8.', 'Alamat Peserta Didik', formatValue(address)),
 		renderSRBioRow('9.', 'Nomor Telepon', '-'),
 		renderSRBioRow(
 			'10.',
 			'Diterima di Sekolah ini',
-			'<div>a. Di kelas: -</div><div>b. Pada tanggal: -</div>'
+			`<div>a. Di kelas: -</div><div>b. Pada tanggal: ${escapeHtmlText(data.murid.tanggalMasuk || '-')}</div>`
 		),
 		renderSRBioRow(
 			'11.',
@@ -1362,7 +1367,11 @@ export function renderSRBiodataHTML(data: BiodataSRData): string {
 			`<div>a. Ayah: ${formatValue(data.orangTua.ayah.nama)}</div><div>b. Ibu: ${formatValue(data.orangTua.ibu.nama)}</div>`
 		),
 		renderSRBioRow('12.', 'Alamat Orang Tua', formatValue(parentAddress)),
-		renderSRBioRow('13.', 'Nomor Telepon Rumah (Orang Tua)', '-'),
+		renderSRBioRow(
+			'13.',
+			'Nomor Telepon Rumah (Orang Tua)',
+			escapeHtmlText(data.orangTua.kontak || '-')
+		),
 		renderSRBioRow(
 			'14.',
 			'Pekerjaan Orang Tua',
@@ -1370,7 +1379,7 @@ export function renderSRBiodataHTML(data: BiodataSRData): string {
 		),
 		renderSRBioRow('15.', 'Nama Wali Peserta Didik', formatValue(data.wali.nama)),
 		renderSRBioRow('16.', 'Alamat Wali Peserta Didik', formatValue(data.wali.alamat)),
-		renderSRBioRow('17.', 'Nomor Telepon Rumah (Wali)', '-'),
+		renderSRBioRow('17.', 'Nomor Telepon Rumah (Wali)', escapeHtmlText(data.wali.kontak || '-')),
 		renderSRBioRow('18.', 'Pekerjaan Wali Peserta Didik', formatValue(data.wali.pekerjaan))
 	].join('\n');
 
@@ -1407,7 +1416,9 @@ ${renderSRAcademicHeader(data)}
 }
 
 export function renderSRRaporHTML(data: RaporPrintData): string {
-	const bgLogoSrc = data.showBgLogo ? data.sekolah.bgLogoSrc || getTutwuriBwDataUri() : null;
+	const bgLogoSrc = data.showBgLogo
+		? data.sekolah.bgLogoSrc || data.sekolah.logoSrc || getTutwuriBwDataUri()
+		: null;
 	const rows = renderSRAcademicRows(data);
 
 	const kepalaStatus =
@@ -1471,7 +1482,7 @@ ${renderSRNonAcademicBlock(data)}
 		<div class="sr-sign-box sr-sign-parent">
 			<div class="sr-sign-role">Orang Tua/Wali</div>
 			<div class="sr-sign-identity">
-				<div class="sr-sign-name">${renderSignatureName(data.orangTuaWali?.nama, true)}</div>
+				<div class="sr-sign-name">${renderSignatureName(escapeHtmlText(data.orangTuaWali?.nama ?? ''), true)}</div>
 			</div>
 		</div>
 		<div class="sr-sign-box sr-sign-teacher">
@@ -1548,7 +1559,7 @@ export function renderSRKeasramaanHTML(data: KeasramaanSRData): string {
 			<div class="signature-date signature-date-placeholder">${ttdText}</div>
 			<div class="sig-title">Wali Asrama</div>
 			<div class="sig-name">${formatValue(data.waliAsrama.nama)}</div>
-			<div class="sig-nip">${formatValue(data.waliAsrama.nip)}</div>
+			<div class="sig-nip">${data.waliAsrama.nip ? 'NIP ' : ''}${formatValue(data.waliAsrama.nip)}</div>
 		</td>`
 		: '<td></td>';
 	const waliAsuhSection = data.waliAsuh
@@ -1556,14 +1567,14 @@ export function renderSRKeasramaanHTML(data: KeasramaanSRData): string {
 			<div class="signature-date">${ttdText}</div>
 			<div class="sig-title">Wali Asuh</div>
 			<div class="sig-name">${formatValue(data.waliAsuh.nama)}</div>
-			<div class="sig-nip">${formatValue(data.waliAsuh.nip)}</div>
+			<div class="sig-nip">${data.waliAsuh.nip ? 'NIP ' : ''}${formatValue(data.waliAsuh.nip)}</div>
 		</td>`
 		: '<td></td>';
 	const kepalaSekolahSection = data.kepalaSekolah
 		? `<td class="principal-cell">
 			<div class="sig-title">${kepalaSekolahTitle}</div>
 			<div class="sig-name">${formatValue(data.kepalaSekolah.nama)}</div>
-			<div class="sig-nip">${formatValue(data.kepalaSekolah.nip)}</div>
+			<div class="sig-nip">${data.kepalaSekolah.nip ? 'NIP ' : ''}${formatValue(data.kepalaSekolah.nip)}</div>
 		</td>`
 		: '<td></td>';
 

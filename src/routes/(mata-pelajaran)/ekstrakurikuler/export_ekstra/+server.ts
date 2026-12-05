@@ -18,7 +18,7 @@ export async function GET({ cookies, locals }) {
 		});
 	}
 
-	await assertClassGradeOverviewAccess(locals, kelasId);
+	await assertClassGradeOverviewAccess(locals, kelasId, 'ekstrakurikuler');
 
 	const ekstraRows = await db.query.tableEkstrakurikuler.findMany({
 		where: eq(tableEkstrakurikuler.kelasId, kelasId),

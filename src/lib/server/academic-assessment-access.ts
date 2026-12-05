@@ -6,16 +6,41 @@ import { getAksesMapelUser } from './mapel-access';
 import db from './db';
 import { activeMuridSql } from './murid-query';
 
-export async function canManageClassAcademics(user: App.Locals['user'], schoolId: number, classId: number) {
+type ClassActivity = 'kokurikuler' | 'ekstrakurikuler';
+
+export async function canManageClassAcademics(
+	user: App.Locals['user'], schoolId: number, classId: number, activity?: ClassActivity
+) {
 	if (!user) return false;
-	if (!schoolWideAcademic(user)) return (await getLegacyWaliKelasIds(user, schoolId)).includes(classId);
-	return canAccessExportClass(user, schoolId, classId, { schoolWide: true, includeGuardians: false });
+	if (schoolWideAcademic(user))
+		return canAccessExportClass(user, schoolId, classId, { includeGuardians: false });
+	if ((await getLegacyWaliKelasIds(user, schoolId)).includes(classId)) return true;
+
+	const teacherKokurikuler = activity === 'kokurikuler' && hasRole(user, 'user');
+	const kesiswaanEkstra = activity === 'ekstrakurikuler' && hasRole(user, 'waka_kesiswaan');
+	if (user.sekolahId !== schoolId || (!teacherKokurikuler && !kesiswaanEkstra)) return false;
+	const kelas = Number.isSafeInteger(classId) && classId > 0
+		? await db.query.tableKelas.findFirst({
+				columns: { id: true },
+				where: (k, { and, eq }) => and(eq(k.id, classId), eq(k.sekolahId, schoolId)),
+				with: {
+					semester: { columns: { isAktif: true } },
+					tahunAjaran: { columns: { isAktif: true } }
+				}
+			})
+		: null;
+	if (!kelas?.semester?.isAktif || !kelas.tahunAjaran?.isAktif) return false;
+	return kesiswaanEkstra || canAccessExportClass(user, schoolId, classId, {
+		schoolWide: false, includeGuardians: false, includeLegacyTeaching: true
+	});
 }
 
-export async function assertClassGradeOverviewAccess(locals: App.Locals, classId: number) {
+export async function assertClassGradeOverviewAccess(
+	locals: App.Locals, classId: number, activity?: ClassActivity
+) {
 	const { user, sekolah } = locals;
-	if (!sekolah || !(await canManageClassAcademics(user, sekolah.id, classId)))
-		error(403, 'Akses akademik kelas ini hanya tersedia untuk pengelola akademik dan wali kelasnya.');
+	if (!sekolah || !(await canManageClassAcademics(user, sekolah.id, classId, activity)))
+		error(403, 'Kelas berada di luar cakupan akses akademik akun ini.');
 }
 
 export async function assertAcademicSubjectAccess(locals: App.Locals, subjectId: number) {
@@ -42,16 +67,16 @@ export async function assertAcademicAssessmentAccess(
 	locals: App.Locals,
 	studentId: number,
 	classId: number | null,
-	subjectId?: number
+	subjectId?: number | ClassActivity
 ) {
 	const { user, sekolah } = locals;
 	if (!user || !sekolah || !classId)
 		error(403, 'Kelas berada di luar penugasan penilaian akademik.');
-	if (subjectId) {
+	if (typeof subjectId === 'number') {
 		const subject = await assertAcademicSubjectAccess(locals, subjectId);
 		if (subject.kelasId !== classId) error(403, 'Mata pelajaran berada di luar kelas murid.');
-	} else if (!(await canManageClassAcademics(user, sekolah.id, classId))) {
-		error(403, 'Mata pelajaran penugasan wajib dipilih.');
+	} else if (!(await canManageClassAcademics(user, sekolah.id, classId, subjectId))) {
+		error(403, 'Penilaian ini berada di luar cakupan penugasan akun.');
 	}
 	const active = await db.$client.execute({
 		sql: `SELECT m.id FROM murid m JOIN kelas k ON k.id=m.kelas_id JOIN semester s ON s.id=m.semester_id JOIN tahun_ajaran t ON t.id=s.tahun_ajaran_id WHERE m.id=? AND m.sekolah_id=? AND k.id=? AND k.semester_id=m.semester_id AND s.is_aktif=1 AND t.is_aktif=1 AND ${activeMuridSql('m')}`,

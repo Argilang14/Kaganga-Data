@@ -25,7 +25,7 @@ export async function POST({ request, locals }) {
 		if (!Number.isInteger(ekstrakurikulerId) || !Number.isInteger(kelasId)) {
 			throw error(400, 'ID tidak valid');
 		}
-		if (!(await canManageClassAcademics(locals.user, locals.sekolah.id, kelasId)))
+		if (!(await canManageClassAcademics(locals.user, locals.sekolah.id, kelasId, 'ekstrakurikuler')))
 			return Response.json({ success: false, message: 'Kelas berada di luar penugasan.' }, { status: 403 });
 
 

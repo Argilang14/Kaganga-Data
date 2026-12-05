@@ -97,20 +97,23 @@ export async function dormEvaluationContext(
 		[school]
 	);
 	const suppliedPeriod = form?.get('semester_id') ?? event.url.searchParams.get('semester_id');
-	const periodId =
-		id(suppliedPeriod, true) || periods.find((p) => p.aktif)?.id || periods[0]?.id || 0;
+	const history = event.url.searchParams.get('riwayat') === '1';
+	const currentPrint = event.url.pathname === '/cetak-raport' && !history;
+	const activePeriodId = periods.find((p) => p.aktif)?.id;
+	const periodId = currentPrint
+		? (activePeriodId ?? 0)
+		: id(suppliedPeriod, true) || activePeriodId || periods[0]?.id || 0;
 	const period = periods.find((p) => p.id === periodId) ?? null;
 	if (periodId && !period) error(403, 'Periode berada di luar sekolah ini.');
 	const employee = user.pegawaiId ?? -1;
 	const grading = /^\/(?:api\/)?asesmen-keasramaan(?:\/|$)/.test(event.url.pathname);
 	const ownGrades = grading && hasRole(user, 'wali_asuh') && !schoolWideAcademic(user);
-	const requestedHistory = event.url.searchParams.get('riwayat') === '1';
-	const printing = event.url.pathname.startsWith('/cetak');
-	const includeDeleted = requestedHistory || printing;
+
 	const rooms = await evaluationRows<EvaluationRoom>(
 		`SELECT k.id,k.nama,g.nama asrama,k.aktif*g.aktif aktif,k.deleted_at deletedAt,
 	 (SELECT w.nama_snapshot FROM asrama_penugasan w WHERE w.kamar_id=k.id AND w.peran='utama' AND w.mulai<=? AND (w.selesai IS NULL OR w.selesai>?) LIMIT 1) wali
-	 FROM asrama_kamar k JOIN asrama g ON g.id=k.asrama_id WHERE k.sekolah_id=? ${includeDeleted ? '' : 'AND k.deleted_at IS NULL AND g.deleted_at IS NULL AND g.semester_id=?'} AND (?=1
+	 FROM asrama_kamar k JOIN asrama g ON g.id=k.asrama_id WHERE k.sekolah_id=? ${history ? '' : 'AND k.deleted_at IS NULL AND g.deleted_at IS NULL AND g.semester_id=?'}
+	 ${currentPrint ? 'AND k.aktif=1 AND g.aktif=1' : ''} AND (?=1
 	 OR (?='wali_asrama' AND EXISTS(SELECT 1 FROM asrama_penugasan w JOIN pegawai e ON e.id=w.pegawai_id WHERE w.kamar_id=k.id AND w.pegawai_id=? AND e.status='aktif' AND w.mulai<=? AND (w.selesai IS NULL OR w.selesai>?)))
 	 OR (?='wali_asuh' AND EXISTS(SELECT 1 FROM asrama_penempatan p JOIN murid_identity_link mi ON mi.identity_uid=p.identity_uid AND mi.sekolah_id=p.sekolah_id
 	 JOIN murid m ON m.id=mi.murid_id JOIN pegawai e ON e.id=m.wali_asuh_pegawai_id AND e.sekolah_id=m.sekolah_id AND e.status='aktif'
@@ -119,7 +122,7 @@ export async function dormEvaluationContext(
 			dormToday(),
 			dormToday(),
 			school,
-			...(includeDeleted ? [] : [periodId]),
+			...(history ? [] : [periodId]),
 			wide && !ownGrades ? 1 : 0,
 			hasRole(user, 'wali_asrama') && !ownGrades ? 'wali_asrama' : '',
 			employee,
@@ -136,8 +139,7 @@ export async function dormEvaluationContext(
 		event.cookies.get('active-kamar-id');
 	const roomId = id(suppliedRoom, true);
 	const room = rooms.find((r) => r.id === roomId) ?? null;
-	const history = requestedHistory || (printing && !!room?.deletedAt);
-	if (roomId && !room && (form?.has('kamar_id') || event.url.searchParams.has('kamar_id')))
+	if (!currentPrint && roomId && !room && (form?.has('kamar_id') || event.url.searchParams.has('kamar_id')))
 		error(403, 'Asrama berada di luar penugasan. Pilih asrama yang tersedia.');
 	const ownsRoom =
 		!!room &&

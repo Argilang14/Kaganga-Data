@@ -123,7 +123,7 @@ export async function getBiodataPreviewPayload({ locals, url }: BiodataContext) 
 			ayah: true,
 			ibu: true,
 			wali: true,
-			semester: true
+			semester: { with: { tahunAjaran: { columns: { nama: true } } } }
 		}
 	});
 
@@ -143,16 +143,21 @@ export async function getBiodataPreviewPayload({ locals, url }: BiodataContext) 
 
 	const tanggalTtd = formatTanggal(murid.semester?.tanggalBagiRaport ?? murid.tanggalMasuk);
 
-	const showBgLogo = url.searchParams.get('bg_logo') === '1';
-	const bgLogoSrc = showBgLogo ? await getLogoSrc(sekolah.id) : null;
+	const logoSrc = await getLogoSrc(sekolah.id);
+	const bgLogo = url.searchParams.get('bg_logo');
+	const showBgLogo = bgLogo === null ? Boolean(logoSrc) : bgLogo === '1';
 
 	const biodataData: BiodataPrintData = {
 		sekolah: {
 			nama: (await getStudentEducationIdentity(sekolah.id, murid.id)).nama,
-			bgLogoSrc,
+			logoSrc,
 			statusKepalaSekolah: sekolah.statusKepalaSekolah ?? 'definitif'
 		},
 		showBgLogo,
+		periode: {
+			semester: murid.semester?.nama ?? '',
+			tahunAjaran: murid.semester?.tahunAjaran?.nama ?? ''
+		},
 		murid: {
 			id: murid.id,
 			foto: readFotoDataUri(murid.foto),
@@ -164,9 +169,12 @@ export async function getBiodataPreviewPayload({ locals, url }: BiodataContext) 
 			jenisKelamin: mapJenisKelamin(murid.jenisKelamin),
 			agama: murid.agama,
 			pendidikanSebelumnya: murid.pendidikanSebelumnya,
+			anakKe: murid.anakKe,
+			tanggalMasuk: formatTanggal(murid.tanggalMasuk),
 			alamat: alamatMurid
 		},
 		orangTua: {
+			kontak: murid.ayah?.kontak?.trim() || murid.ibu?.kontak?.trim() || '',
 			ayah: {
 				nama: murid.ayah?.nama ?? '',
 				pekerjaan: murid.ayah?.pekerjaan ?? ''
@@ -180,7 +188,8 @@ export async function getBiodataPreviewPayload({ locals, url }: BiodataContext) 
 		wali: {
 			nama: murid.wali?.nama ?? '',
 			pekerjaan: murid.wali?.pekerjaan ?? '',
-			alamat: murid.wali?.alamat ?? ''
+			alamat: murid.wali?.alamat ?? '',
+			kontak: murid.wali?.kontak?.trim() ?? ''
 		},
 		ttd: {
 			tempat: fallbackTempat(sekolah),

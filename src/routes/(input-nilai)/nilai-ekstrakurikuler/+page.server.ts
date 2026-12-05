@@ -55,7 +55,7 @@ function mapNilaiRecords(records: NilaiRecord[]) {
 export async function load({ parent, url, depends, locals }) {
 	depends('app:nilai-ekstrakurikuler');
 	const { kelasAktif } = await parent();
-	if (kelasAktif?.id) await assertClassGradeOverviewAccess(locals, kelasAktif.id);
+	if (kelasAktif?.id) await assertClassGradeOverviewAccess(locals, kelasAktif.id, 'ekstrakurikuler');
 	const meta: PageMeta = { title: 'Nilai Ekstrakurikuler' };
 
 	if (!kelasAktif?.id) {

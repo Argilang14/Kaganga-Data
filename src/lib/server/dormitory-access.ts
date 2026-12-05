@@ -9,8 +9,7 @@ import { resolveSekolahAcademicContext } from './db/academic';
 export const dormCookie = 'active-kamar-id';
 export async function dormRooms(
 	locals: App.Locals,
-	attendance = false,
-	includeDeleted = false
+	{ attendance = false, includeDeleted = false, currentPrint = false } = {}
 ): Promise<DormRoom[]> {
 	const { user, sekolah } = locals;
 	if (
@@ -21,6 +20,12 @@ export async function dormRooms(
 		return [];
 	await ensureDormitorySchema();
 	const academic = await resolveSekolahAcademicContext(sekolah.id);
+	if (
+		currentPrint &&
+		!academic.tahunAjaranList.some((year) => year.isAktif &&
+			year.semester.some((semester) => semester.isAktif && semester.id === academic.activeSemesterId))
+	)
+		return [];
 	const wide =
 		schoolWideDorm(user) || (attendance && hasSchoolWideAttendanceStudentAccess(user, sekolah.id));
 	const employee = user?.pegawaiId ?? -1;
@@ -30,7 +35,8 @@ export async function dormRooms(
 	 (SELECT COUNT(*) FROM asrama_penempatan p WHERE p.kamar_id=k.id AND p.selesai IS NULL) AS penghuni,
 	 (SELECT e.nama FROM asrama_penugasan w JOIN pegawai e ON e.id=w.pegawai_id
 	 WHERE w.kamar_id=k.id AND w.peran='utama' AND w.selesai IS NULL) AS wali
-	 FROM asrama_kamar k JOIN asrama g ON g.id=k.asrama_id WHERE k.sekolah_id=? ${includeDeleted ? '' : 'AND k.deleted_at IS NULL AND g.deleted_at IS NULL AND g.semester_id=?'} AND (
+	 FROM asrama_kamar k JOIN asrama g ON g.id=k.asrama_id WHERE k.sekolah_id=? ${includeDeleted ? '' : 'AND k.deleted_at IS NULL AND g.deleted_at IS NULL AND g.semester_id=?'}
+	 ${currentPrint ? 'AND k.aktif=1 AND g.aktif=1' : ''} AND (
 	 ?=1 OR EXISTS(SELECT 1 FROM asrama_penugasan w JOIN pegawai e ON e.id=w.pegawai_id
 	 WHERE w.kamar_id=k.id AND w.pegawai_id=? AND e.status='aktif' AND w.selesai IS NULL)
 	 OR (?='wali_asuh' AND EXISTS(SELECT 1 FROM asrama_penempatan p JOIN murid_identity_link mi
@@ -53,10 +59,9 @@ export async function dormView(
 	locals: App.Locals,
 	params: URLSearchParams,
 	cookies?: Cookies,
-	attendance = false,
-	includeDeleted = false
+	{ attendance = false, includeDeleted = false, currentPrint = false } = {}
 ) {
-	const rooms = await dormRooms(locals, attendance, includeDeleted);
+	const rooms = await dormRooms(locals, { attendance, includeDeleted, currentPrint });
 	const supplied = params.get('kamar_id');
 	let id = 0;
 	try {
@@ -65,6 +70,7 @@ export async function dormView(
 		if (supplied !== null) error(400, 'Pilihan kamar tidak valid.');
 	}
 	const room = rooms.find((room) => room.id === id) ?? null;
-	if (id && !room && supplied !== null) error(403, 'Kamar tidak ditemukan atau di luar penugasan.');
+	if (id && !room && supplied !== null && !currentPrint)
+		error(403, 'Kamar tidak ditemukan atau di luar penugasan.');
 	return { rooms, room, date: dormToday() };
 }

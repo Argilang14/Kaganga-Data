@@ -46,6 +46,14 @@ function norm(value: string | null | undefined) {
 	return (value ?? '').trim().toLowerCase();
 }
 
+const agamaNames = new Set(agamaMapelNames.map(norm));
+
+function agamaKey(name: string | null): string | null {
+	const key = norm(name);
+	if (key === 'pabp' || key === 'papb') return norm(agamaParentName);
+	return agamaNames.has(key) ? key : null;
+}
+
 const FAMILIES: Array<{ members: string[]; parent: string }> = [
 	{ members: agamaMapelNames.map(norm), parent: norm(agamaParentName) },
 	{ members: pksMapelNames.map(norm), parent: norm(pksParentName) }
@@ -87,14 +95,18 @@ export async function getAksesMapelUser(
 
 	let intiRows = await db.query.tableMataPelajaran.findMany({
 		columns: { id: true, kelasId: true, nama: true, dapodikPembelajaranId: true },
-		with: { kelas: { columns: { nama: true, tahunAjaranId: true, semesterId: true } } },
+		with: { kelas: { columns: { sekolahId: true, tahunAjaranId: true, semesterId: true } } },
 		where: inArray(tableMataPelajaran.id, Array.from(ids))
 	});
 
 	if (targetKelasId) {
 		const target = await db.query.tableKelas.findFirst({
 			where: (k, { eq }) => eq(k.id, targetKelasId),
-			columns: { id: true, sekolahId: true, nama: true, tahunAjaranId: true, semesterId: true }
+			columns: { id: true, sekolahId: true, tahunAjaranId: true, semesterId: true },
+			with: {
+				semester: { columns: { isAktif: true } },
+				tahunAjaran: { columns: { isAktif: true } }
+			}
 		});
 		const account = await db.query.tableAuthUser.findFirst({
 			where: eq(tableAuthUser.id, user.id),
@@ -108,18 +120,35 @@ export async function getAksesMapelUser(
 			...links.map((row) => row.kelasId),
 			...(account?.kelasId ? [account.kelasId] : [])
 		];
-		const assignedClasses = classIds.length
-			? await db.query.tableKelas.findMany({
-					where: (k, { inArray }) => inArray(k.id, classIds),
-					columns: { id: true, sekolahId: true, nama: true, tahunAjaranId: true, semesterId: true }
-				})
-			: [];
-		const matches =
-			target &&
-			target.sekolahId === account?.sekolahId &&
-			assignedClasses.some((row) => row.sekolahId === target.sekolahId && row.id === target.id);
-		if (!matches) return { ids: new Set(), names: new Set(), rawNames: new Set() };
-		intiRows = intiRows.filter((row) => row.kelasId === target.id);
+		if (!target || target.sekolahId !== account?.sekolahId || !classIds.includes(target.id))
+			return { ids: new Set(), names: new Set(), rawNames: new Set() };
+
+		const localRows = intiRows.filter((row) => row.kelasId === target.id);
+		const localAgama = localRows.flatMap((row) => agamaKey(row.nama) ?? []);
+		// Older PABP accounts use an agama ID from one class and separately list their teaching classes.
+		const agama = new Set(localAgama.length ? localAgama : intiRows.flatMap((row) => {
+			if (
+				!target.semester?.isAktif || !target.tahunAjaran?.isAktif ||
+				row.kelas.sekolahId !== target.sekolahId ||
+				row.kelas.semesterId !== target.semesterId ||
+				row.kelas.tahunAjaranId !== target.tahunAjaranId
+			) return [];
+			return agamaKey(row.nama) ?? [];
+		}));
+		if (target.semester?.isAktif && target.tahunAjaran?.isAktif && (localAgama.length || agama.size === 1)) {
+			const local = await db.query.tableMataPelajaran.findMany({
+				columns: { id: true, nama: true },
+				where: eq(tableMataPelajaran.kelasId, target.id)
+			});
+			const seen = new Set(localRows.map((row) => row.id));
+			for (const row of local) {
+				const key = agamaKey(row.nama);
+				if (key && !seen.has(row.id) && (agama.has(key) || agama.has(norm(agamaParentName)))) {
+					localRows.push({ ...row, kelasId: target.id, kelas: target, dapodikPembelajaranId: null });
+				}
+			}
+		}
+		intiRows = localRows;
 		ids.clear();
 		for (const row of intiRows) ids.add(row.id);
 	}

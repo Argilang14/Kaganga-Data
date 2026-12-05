@@ -51,7 +51,7 @@ export async function loadDormitory(
 	cookies?: Cookies
 ) {
 	const ctx = await dormContext(locals);
-	const view = await dormView(locals, params, cookies, false, params.get('view') === 'riwayat');
+	const view = await dormView(locals, params, cookies, { includeDeleted: params.get('view') === 'riwayat' });
 	const manage = canDorm(ctx.user, 'manage');
 	const place = canDorm(ctx.user, 'penempatan');
 	const assign = canDorm(ctx.user, 'penugasan');

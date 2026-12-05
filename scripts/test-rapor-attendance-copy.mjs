@@ -135,11 +135,37 @@ try {
 		(await client.execute('SELECT * FROM ketidakhadiran_harian ORDER BY id')).rows,
 		history
 	);
+	const absensi = await vite.ssrLoadModule('/src/routes/(input-nilai)/absen/+page.server.ts');
+	const rekap = new FormData();
+	for (const [field, value] of Object.entries({
+		muridId: student.id,
+		kelasId: student.kelasId,
+		hadir: 23,
+		sakit: 3,
+		izin: 0,
+		alfa: 4
+	})) {
+		rekap.set(field, String(value));
+	}
+	const absenUrl = new URL('http://localhost/absen');
+	const saved = await absensi.actions.update({
+		locals,
+		url: absenUrl,
+		request: new Request(absenUrl, { method: 'POST', body: rekap })
+	});
+	assert.match(saved.message, /berhasil diperbarui/);
 	const urls = new URLSearchParams({
 		murid_id: String(student.id),
 		kelas_id: String(student.kelasId),
 		rapor_periode: 'ras'
 	});
+	const { getRaporPreviewPayload } = await vite.ssrLoadModule('/src/routes/cetak/rapor/preview-data.ts');
+	const { raporData } = await getRaporPreviewPayload({
+		locals,
+		url: new URL(`http://localhost/cetak/rapor.json?${urls}`)
+	});
+	assert.deepEqual(raporData.ketidakhadiran, { hadir: 23, sakit: 3, izin: 0, tanpaKeterangan: 4 });
+	console.log('PASS: academic report reads the counts saved through Absensi Rapor.');
 	renderer = await vite.ssrLoadModule('/src/lib/server/pdf/pagedpdf.ts');
 	const tokenRoute = await vite.ssrLoadModule('/src/routes/api/pdf/token/+server.ts');
 	const pdfRoute = await vite.ssrLoadModule('/src/routes/cetak/pdf/[slug]/[token]/+server.ts');

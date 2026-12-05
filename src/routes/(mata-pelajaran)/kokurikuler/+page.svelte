@@ -89,11 +89,7 @@
 	const anySelected = $derived.by(() => selectedIds.length > 0);
 	const allSelected = $derived.by(() => totalData > 0 && selectedIds.length === totalData);
 	const canManage = $derived.by(() => data.tableReady && !!data.kelasId);
-	// Restrict editing for wali_asuh and user (guru mapel)
-	const canEdit = $derived.by(() => {
-		const u = page.data.user as { type?: string } | null | undefined;
-		return schoolWideAcademic(page.data.user) || (u?.type !== 'wali_asuh' && u?.type !== 'user');
-	});
+	const canEdit = $derived(!!data.kelasId);
 	const dimensionOptions = $derived.by(() => [...data.dimensiPilihan]);
 	const isModalOpen = $derived.by(() => modalState !== null);
 	const isEditMode = $derived.by(() => modalState?.mode === 'edit');

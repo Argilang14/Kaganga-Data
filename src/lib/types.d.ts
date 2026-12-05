@@ -44,10 +44,12 @@ interface CoverPrintData {
 interface BiodataPrintData {
 	sekolah: {
 		nama: string;
+		logoSrc?: string | null;
 		bgLogoSrc?: string | null;
 		statusKepalaSekolah?: string | null;
 	};
 	showBgLogo?: boolean;
+	periode?: { semester: string; tahunAjaran: string };
 	murid: {
 		id?: number;
 		foto?: string | null;
@@ -59,6 +61,8 @@ interface BiodataPrintData {
 		jenisKelamin: string;
 		agama: string;
 		pendidikanSebelumnya: string;
+		anakKe?: number | null;
+		tanggalMasuk?: string;
 		alamat: {
 			jalan: string;
 			kelurahan: string;
@@ -68,6 +72,7 @@ interface BiodataPrintData {
 		};
 	};
 	orangTua: {
+		kontak?: string;
 		ayah: {
 			nama: string;
 			pekerjaan: string;
@@ -88,6 +93,7 @@ interface BiodataPrintData {
 		nama: string;
 		pekerjaan: string;
 		alamat: string;
+		kontak?: string;
 	};
 	ttd: {
 		tempat: string;
@@ -101,6 +107,7 @@ interface RaporPrintData {
 	sekolah: {
 		nama: string;
 		alamat: string;
+		logoSrc?: string | null;
 		bgLogoSrc?: string | null;
 		jenjangVariant?: string | null;
 	};

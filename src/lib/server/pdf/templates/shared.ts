@@ -74,6 +74,10 @@ table {
 `;
 }
 
+export function escapeHtmlText(value: string): string {
+	return value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+}
+
 export const FALLBACK = '\u2014';
 
 export function formatValue(val: string | number | null | undefined): string {

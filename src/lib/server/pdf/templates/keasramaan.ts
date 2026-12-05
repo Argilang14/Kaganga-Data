@@ -296,15 +296,15 @@ export function renderKeasramaanHTML(data: KeasramaanPrintData): string {
 
 	const waliAsramaLabel = 'Wali Asrama';
 	const waliAsramaName = data.waliAsrama ? formatValue(data.waliAsrama.nama) : FALLBACK;
-	const waliAsramaNip = data.waliAsrama?.nip ? `${formatValue(data.waliAsrama.nip)}` : '';
+	const waliAsramaNip = data.waliAsrama?.nip ? `NIP ${formatValue(data.waliAsrama.nip)}` : '';
 
 	const waliAsuhLabel = 'Wali Asuh';
 	const waliAsuhName = data.waliAsuh ? formatValue(data.waliAsuh.nama) : FALLBACK;
-	const waliAsuhNip = data.waliAsuh?.nip ? `${formatValue(data.waliAsuh.nip)}` : '';
+	const waliAsuhNip = data.waliAsuh?.nip ? `NIP ${formatValue(data.waliAsuh.nip)}` : '';
 
 	const kepalaSekolahLabel = data.kepalaSekolah ? kepalaSekolahTitle : '';
 	const kepalaSekolahNama = data.kepalaSekolah ? formatValue(data.kepalaSekolah.nama) : '';
-	const kepalaSekolahNip = data.kepalaSekolah?.nip ? `${formatValue(data.kepalaSekolah.nip)}` : '';
+	const kepalaSekolahNip = data.kepalaSekolah?.nip ? `NIP ${formatValue(data.kepalaSekolah.nip)}` : '';
 
 	return `<!DOCTYPE html>
 <html lang="id">

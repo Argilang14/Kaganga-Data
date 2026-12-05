@@ -294,19 +294,109 @@ try {
 	}
 	pass('Daftar nilai formatif dan sumatif hanya memuat mapel sesuai penugasan');
 
+	const auth = await vite.ssrLoadModule('/src/lib/server/auth.ts');
+	const password = 'Qa-' + randomUUID();
+	const { hash, salt } = auth.hashPassword(password);
+	const religionEmployee = await insert('pegawai', {
+		sekolah_id: school, nama: 'QA Guru PABP ' + tag, nip: '', jenis: 'guru', status: 'aktif'
+	});
+	const religionUsername = 'qa-pabp-' + tag;
+	const religionTeacher = {
+		...teacher,
+		id: await insert('auth_user', {
+			username: religionUsername, username_normalized: religionUsername,
+			password_hash: hash, password_salt: salt, type: 'user',
+			sekolah_id: school, kelas_id: ownClass, pegawai_id: religionEmployee
+		})
+	};
+	assert.equal((await auth.authenticateUser(religionUsername, password))?.id, religionTeacher.id);
+	const islamName = 'Pendidikan Agama Islam dan Budi Pekerti';
+	const islamOwn = await classSubject(ownClass, islamName);
+	const islamOther = await classSubject(otherClass, islamName);
+	const catholicOther = await classSubject(otherClass, 'Pendidikan Agama Katolik dan Budi Pekerti');
+	const islamOld = await classSubject(inactiveClass, islamName);
+	for (const classId of [ownClass, otherClass, inactiveClass])
+		await insert('auth_user_kelas', { auth_user_id: religionTeacher.id, kelas_id: classId });
+	await insert('auth_user_mata_pelajaran', {
+		auth_user_id: religionTeacher.id, mata_pelajaran_id: islamOwn
+	});
+	assert.deepEqual([...(await assignments.getAksesMapelUser(religionTeacher, otherClass)).ids], [islamOther]);
+	await assert.rejects(() => academic.assertAcademicSubjectAccess(userLocals(religionTeacher), catholicOther), forbidden);
+	await assert.rejects(() => academic.assertAcademicSubjectAccess(userLocals(religionTeacher), islamOld), forbidden);
+	await assert.rejects(() => academic.assertAcademicSubjectAccess(userLocals(religionTeacher), mathOther), forbidden);
+	const agamaTp = await tp.actions.save(post(religionTeacher, {
+		mode: 'create', lingkupMateri: 'QA Agama', 'entries.0.deskripsi': 'QA Tujuan PABP'
+	}, islamOther));
+	assert.ok(agamaTp.message);
+	const storedTp = await one('SELECT id FROM tujuan_pembelajaran WHERE mata_pelajaran_id=?', [islamOther]);
+	const editedTp = await tp.actions.save(post(religionTeacher, {
+		mode: 'edit', lingkupMateri: 'QA Agama', 'entries.0.id': storedTp.id, 'entries.0.deskripsi': 'QA TP diperbarui'
+	}, islamOther));
+	assert.ok(editedTp.message);
+	assert.equal((await one('SELECT deskripsi FROM tujuan_pembelajaran WHERE id=?', [storedTp.id])).deskripsi, 'QA TP diperbarui');
+	const parentAgama = await classSubject(otherClass, 'Pendidikan Agama dan Budi Pekerti');
+	await insert('auth_user_mata_pelajaran', {
+		auth_user_id: religionTeacher.id, mata_pelajaran_id: parentAgama
+	});
+	assert.deepEqual(new Set((await assignments.getAksesMapelUser(religionTeacher, otherClass)).ids),
+		new Set([parentAgama, islamOther, catholicOther]));
+	assert.deepEqual([...(await assignments.getAksesMapelUser(religionTeacher, ownClass)).ids], [islamOwn]);
+	pass('Guru PABP dapat mengubah TP pada kelas yang ditugaskan di semester aktif');
+
 	const { canAccessMenu } = await vite.ssrLoadModule('/src/lib/role-menu-access.ts');
-	for (const [slug, group] of [
-		['kokurikuler', '(mata-pelajaran)'], ['asesmen-kokurikuler', '(input-nilai)'],
-		['ekstrakurikuler', '(mata-pelajaran)'], ['nilai-ekstrakurikuler', '(input-nilai)']
+	const unassignedClass = await insert('kelas', {
+		...seedClass, nama: 'QA tanpa penugasan ' + tag, wali_kelas_id: null
+	});
+	for (const [slug, group, activity] of [
+		['kokurikuler', '(mata-pelajaran)', 'kokurikuler'],
+		['asesmen-kokurikuler', '(input-nilai)', 'kokurikuler'],
+		['ekstrakurikuler', '(mata-pelajaran)', 'ekstrakurikuler'],
+		['nilai-ekstrakurikuler', '(input-nilai)', 'ekstrakurikuler']
 	]) {
+		const allowed = activity === 'kokurikuler' ? teacher : users.kesiswaan;
+		const denied = activity === 'kokurikuler' ? users.kesiswaan : teacher;
 		assert.equal(canAccessMenu(mixed, '/' + slug), true);
-		assert.equal(canAccessMenu(teacher, '/' + slug), false);
+		assert.equal(canAccessMenu(allowed, '/' + slug), true);
+		assert.equal(canAccessMenu(denied, '/' + slug), false);
 		const page = await vite.ssrLoadModule('/src/routes/' + group + '/' + slug + '/+page.server.ts');
 		await page.load(event(mixed, ownClass, {}, 'GET'));
-		await assert.rejects(() => page.load(event(mixed, otherClass, {}, 'GET')), forbidden);
+		await page.load(event(allowed, otherClass, {}, 'GET'));
+		await assert.rejects(() => page.load(event(denied, otherClass, {}, 'GET')), forbidden);
+		await assert.rejects(() => page.load(event(allowed, inactiveClass, {}, 'GET')), forbidden);
+		if (activity === 'kokurikuler')
+			await assert.rejects(() => page.load(event(allowed, unassignedClass, {}, 'GET')), forbidden);
 	}
 	assert.equal(canAccessMenu(mixed, '/asesmen-keasramaan'), false);
-	pass('Kokurikuler dan ekstrakurikuler dibatasi ke kelas binaan');
+	assert.equal(canAccessMenu(users.kesiswaan, '/asesmen-sumatif'), false);
+	await assert.rejects(
+		() => academic.assertClassGradeOverviewAccess(userLocals(users.kesiswaan), ownClass),
+		forbidden
+	);
+	await academic.assertAcademicAssessmentAccess(userLocals(teacher), pupils[0], ownClass, 'kokurikuler');
+	await academic.assertAcademicAssessmentAccess(userLocals(users.kesiswaan), pupils[0], ownClass, 'ekstrakurikuler');
+	await assert.rejects(
+		() => academic.assertAcademicAssessmentAccess(userLocals(teacher), pupils[0], ownClass, 'ekstrakurikuler'),
+		forbidden
+	);
+	const koko = await vite.ssrLoadModule('/src/routes/(input-nilai)/asesmen-kokurikuler/+page.server.ts');
+	const { nilaiKategoriOptions } = await vite.ssrLoadModule('/src/lib/kokurikuler.ts');
+	const { profilPelajarPancasilaDimensions } = await vite.ssrLoadModule('/src/lib/statics.ts');
+	const dimensi = profilPelajarPancasilaDimensions[0].key;
+	const kokoId = await insert('kokurikuler', {
+		kelas_id: otherClass, kode: 'QA-KOKO-' + tag, tujuan: 'QA Kokurikuler', dimensi: JSON.stringify([dimensi])
+	});
+	const kokoResult = await koko.actions.nilai(event(teacher, otherClass, {
+		muridId: pupils[22], kokurikulerId: kokoId, ['nilai.' + dimensi]: nilaiKategoriOptions[0].value
+	}));
+	assert.equal(kokoResult.updated.length, 1);
+	const extra = await vite.ssrLoadModule('/src/routes/(input-nilai)/nilai-ekstrakurikuler/form-asesmen/+page.server.ts');
+	const extraId = await insert('ekstrakurikuler', { kelas_id: otherClass, nama: 'QA Ekstrakurikuler' });
+	const goalId = await insert('ekstrakurikuler_tujuan', { ekstrakurikuler_id: extraId, deskripsi: 'QA Tujuan' });
+	const extraFields = { muridId: pupils[22], ekstrakurikulerId: extraId, ['nilai.' + goalId]: 'baik' };
+	const extraResult = await extra.actions.save(event(users.kesiswaan, otherClass, extraFields));
+	assert.equal(extraResult.nilai[0].kategori, 'baik');
+	await assert.rejects(() => extra.actions.save(event(teacher, otherClass, extraFields)), forbidden);
+	pass('Guru Mapel mengakses Kokurikuler sesuai kelas dan Waka Kesiswaan mengakses Ekstrakurikuler di sekolahnya');
 
 	const save = (user, kelasId, muridId) =>
 		module.actions.simpan(

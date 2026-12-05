@@ -8,7 +8,7 @@
 
 Kaganga membantu berbagai kebutuhan administrasi guru, murid, kurikulum, asrama, absensi, surat menyurat, dan dokumen sekolah dalam satu aplikasi.
 
-Versi terbaru: **v2.3.6**. Lihat [catatan rilis dan panduan pembaruan](docs/releases/v2.3.6.md). Installer tersedia pada halaman Releases. Buat backup database beserta foto/lampiran sebelum memperbarui aplikasi server.
+Versi terbaru: **v2.3.7**. Lihat [catatan rilis dan panduan pembaruan](docs/releases/v2.3.7.md). Installer tersedia pada halaman Releases. Buat backup database beserta foto/lampiran sebelum memperbarui aplikasi server.
 
 > **Mengapa menggunakan Kaganga jika pemerintah sudah menyediakan E-Rapor resmi?**
 

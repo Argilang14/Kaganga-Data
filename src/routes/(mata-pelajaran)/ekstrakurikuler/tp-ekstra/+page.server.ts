@@ -53,7 +53,7 @@ export async function load({ depends, url, parent, locals }) {
 		throw error(404, 'Ekstrakurikuler tidak ditemukan');
 	}
 
-	await assertClassGradeOverviewAccess(locals, ekstrakurikuler.kelasId);
+	await assertClassGradeOverviewAccess(locals, ekstrakurikuler.kelasId, 'ekstrakurikuler');
 	if (kelasAktif?.id && ekstrakurikuler.kelasId !== kelasAktif.id) {
 		throw error(403, 'Ekstrakurikuler tidak termasuk dalam kelas aktif');
 	}
@@ -89,7 +89,7 @@ async function assertExtracurricularAccess(locals: App.Locals, id: number) {
 		columns: { kelasId: true }, where: eq(tableEkstrakurikuler.id, id)
 	});
 	if (!activity) error(404, 'Ekstrakurikuler tidak ditemukan.');
-	await assertClassGradeOverviewAccess(locals, activity.kelasId);
+	await assertClassGradeOverviewAccess(locals, activity.kelasId, 'ekstrakurikuler');
 }
 
 export const actions = {

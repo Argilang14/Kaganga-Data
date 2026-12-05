@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { isTeachingClassPage } from '$lib/homeroom-access';
+	import { hasRole } from '$lib/user-role';
 	/* eslint-disable svelte/no-navigation-without-resolve */
 	import { page } from '$app/state';
 	import { canInputMartikulasi } from '$lib/martikulasi-access';
@@ -107,6 +109,7 @@
 	}
 
 	function hasPindahPermission() {
+		if (isTeachingClassPage(page.url.pathname) && hasRole(user, 'user')) return true;
 		if (page.url.pathname === '/asesmen-martikulasi' && canInputMartikulasi(user)) return true;
 		if (user?.type === 'wali_asuh' || user?.type === 'wali_asrama') return true;
 		const perms = user?.permissions ?? [];
@@ -430,11 +433,6 @@
 							<details class="bg-base-200 collapse-plus collapse mt-1 rounded-none">
 								<summary class="collapse-title font-semibold">Pindah Asrama</summary>
 								<div class="flex max-h-[30vh] flex-col overflow-y-auto p-1">
-									<a
-										class="btn btn-ghost btn-sm justify-start"
-										href={dormViewHref(page.url.pathname, page.url.search, 0)}
-										>Semua kamar yang diizinkan</a
-									>
 									{#each daftarAsrama as kamar (kamar.id)}
 										<a
 											class="btn btn-ghost btn-sm h-auto min-h-9 justify-start whitespace-normal py-2 text-left"

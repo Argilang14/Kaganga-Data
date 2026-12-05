@@ -9,7 +9,7 @@ import { and, asc, eq } from 'drizzle-orm';
 export async function GET({ cookies, locals, url }) {
 	const kelasId = Number(cookies.get(cookieNames.ACTIVE_KELAS_ID));
 	const sekolahId = locals.sekolah?.id;
-	if (!sekolahId || !Number.isInteger(kelasId) || !(await canManageClassAcademics(locals.user, sekolahId, kelasId)))
+	if (!sekolahId || !Number.isInteger(kelasId) || !(await canManageClassAcademics(locals.user, sekolahId, kelasId, 'kokurikuler')))
 		return new Response('Kelas aktif tidak diizinkan.', { status: 403 });
 	const kelas = await db.query.tableKelas.findFirst({
 		columns: { nama: true },

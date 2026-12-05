@@ -15,6 +15,7 @@
 	import '../app.css';
 	import { isHomeroomPage, isHomeroomTeacher } from '$lib/homeroom-access';
 	import { isRestrictedTeacher } from '$lib/access-position';
+	import { hasRole } from '$lib/user-role';
 
 	let { data, children } = $props();
 
@@ -35,10 +36,8 @@
 
 	const readonlyRoutes = [
 		'/murid',
-		'/kokurikuler',
 		'/ekstrakurikuler',
 		'/keasramaan',
-		'/asesmen-kokurikuler',
 		'/nilai-ekstrakurikuler',
 		'/asesmen-keasramaan',
 		'/catatan-wali-kelas',
@@ -55,6 +54,7 @@
 			!/^\/murid(?:\/(?:semua|pasif|asrama|\d+))?\/?$/.test(page.url.pathname) &&
 			!(isHomeroomTeacher(data.user) && isHomeroomPage(page.url.pathname)) &&
 			isReadonlyPage &&
+			!(hasRole(data.user, 'waka_kesiswaan') && /^\/(ekstrakurikuler|nilai-ekstrakurikuler)(\/|$)/.test(page.url.pathname)) &&
 			!(
 				page.url.pathname === '/murid/arsip/rapor' ||
 				page.url.pathname.startsWith('/murid/arsip/rapor/')

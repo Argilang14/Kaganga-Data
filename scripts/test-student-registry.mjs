@@ -1202,7 +1202,7 @@ try {
 		assert((await record('asrama_kamar', unused.id)).deleted_at);
 		assert((await record('asrama', unused.asrama_id)).deleted_at);
 		assert(!(await dormRooms(locals(admin))).some((room) => room.id === unused.id));
-		assert((await dormRooms(locals(admin), false, true)).some((room) => room.id === unused.id));
+		assert((await dormRooms(locals(admin), { includeDeleted: true })).some((room) => room.id === unused.id));
 		const replacement = await createEmptyDorm('Asrama Hapus Uji');
 		assert.notEqual(replacement.id, unused.id);
 		const { dormitoryActions } = await vite.ssrLoadModule('/src/lib/server/dormitory-page.ts');
@@ -1353,11 +1353,48 @@ try {
 		assert(historical.students.some((row) => row.id === testStudent));
 		assert(historical.grades.some((row) => row.penempatan_id === placement));
 		assert.equal(historical.canGrade, false);
+		const inactiveRoom = await createEmptyDorm('Asrama Nonaktif Uji Cetak');
+		await client.execute({ sql: 'UPDATE asrama_kamar SET aktif=0 WHERE id=?', args: [inactiveRoom.id] });
+		const { load: layoutLoad } = await vite.ssrLoadModule('/src/routes/+layout.server.ts');
+		for (const route of ['/cetak', '/cetak-sr', '/cetak-raport']) {
+			const stale = event(route + '?kamar_id=' + placed.id);
+			const cleared = new Set();
+			stale.cookies = {
+				get: (name) => name === 'active-kamar-id' ? String(placed.id) : undefined,
+				set() {},
+				delete: (name) => cleared.add(name)
+			};
+			const navbar = await layoutLoad(stale);
+			assert.equal(navbar.asramaAktif, null);
+			assert(cleared.has('active-kamar-id'));
+			assert(!navbar.daftarAsrama.some((room) => [placed.id, inactiveRoom.id].includes(room.id)));
+		}
+		const current = await dormEvaluationContext(
+			event('/cetak-raport?bagian=asrama&kamar_id=' + placed.id + '&semester_id=' + semester)
+		);
+		assert.equal(current.room, null);
+		assert.deepEqual(current.students, []);
+		assert.deepEqual(current.grades, []);
 		const printed = await dormEvaluationContext(
-			event(`/cetak-raport?bagian=asrama&kamar_id=${placed.id}&semester_id=${semester}`)
+			event('/cetak-raport?riwayat=1&bagian=asrama&kamar_id=' + placed.id + '&semester_id=' + semester)
 		);
 		assert(printed.students.some((row) => row.id === testStudent));
 		assert(printed.grades.some((row) => row.penempatan_id === placement));
+		const { getKeasramaanPreviewPayload } = await vite.ssrLoadModule(
+			'/src/routes/cetak/keasramaan/preview-data.ts'
+		);
+		const previewEvent = '/cetak/keasramaan.json?murid_id=' + testStudent;
+		await assert.rejects(
+			() => getKeasramaanPreviewPayload(event(previewEvent)),
+			(cause) => cause.status === 404
+		);
+		const oldReport = await getKeasramaanPreviewPayload(
+			event(previewEvent + '&penempatan_id=' + placement + '&semester_id=' + semester)
+		);
+		assert.equal(oldReport.keasramaanData.rombel.nama, placed.nama);
+		assert.equal(oldReport.keasramaanData.catatanWaliAsrama, preservedNote.catatan);
+		assert(oldReport.keasramaanData.keasramaanRows.some((row) => row.indikator === 'Kedisiplinan'));
+
 		await assert.rejects(
 			dormEvaluationContext(event(`/asesmen-keasramaan?kamar_id=${placed.id}`)),
 			(cause) => cause.status === 403
@@ -1402,6 +1439,13 @@ try {
 			).rows[0].kamar_id,
 			destination.id
 		);
+		const activeReport = await getKeasramaanPreviewPayload(event(previewEvent));
+		assert.equal(activeReport.keasramaanData.rombel.nama, destination.nama);
+		assert(!activeReport.keasramaanData.keasramaanRows.some((row) => row.indikator === 'Kedisiplinan'));
+		const activeSelection = await dormEvaluationContext(
+			event('/cetak-raport?bagian=asrama&kamar_id=' + destination.id)
+		);
+		assert(activeSelection.students.some((row) => row.id === testStudent));
 		assert.equal(await exists('asrama_evaluasi', evaluation), 1);
 		assert.equal(await exists('asrama_penempatan', placement), 1);
 		assert.equal(await exists('asrama_penugasan', assignment), 1);

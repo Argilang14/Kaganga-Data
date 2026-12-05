@@ -1,20 +1,18 @@
 import db from '$lib/server/db';
 
-let ensured = false;
+let ensuring: Promise<void> | undefined;
 
 async function hasColumn(table: string, column: string) {
 	const result = await db.$client.execute(`PRAGMA table_info("${table}")`);
 	return result.rows.some((row) => String(row.name) === column);
 }
 
-export async function ensureKehadiranHadirSchema() {
-	if (ensured) return;
-
+async function prepareKehadiranHadirSchema() {
 	const tableResult = await db.$client.execute(
 		`SELECT name FROM sqlite_master WHERE type='table' AND name='kehadiran_murid'`
 	);
 	if (!tableResult.rows.length) {
-		ensured = true;
+		ensuring = undefined;
 		return;
 	}
 
@@ -44,5 +42,11 @@ export async function ensureKehadiranHadirSchema() {
 	await db.$client.execute(
 		'CREATE INDEX IF NOT EXISTS "kehadiran_murid_detail_label_idx" ON "kehadiran_murid_detail" ("label")'
 	);
-	ensured = true;
+}
+
+export function ensureKehadiranHadirSchema() {
+	return (ensuring ??= prepareKehadiranHadirSchema().catch((cause) => {
+		ensuring = undefined;
+		throw cause;
+	}));
 }

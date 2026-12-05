@@ -1,7 +1,12 @@
 import { sharedStyles, formatValue, formatUpper, getTutwuriBwDataUri } from './shared';
 
 interface BiodataPrintData {
-	sekolah: { nama: string; bgLogoSrc?: string | null; statusKepalaSekolah?: string | null };
+	sekolah: {
+		nama: string;
+		logoSrc?: string | null;
+		bgLogoSrc?: string | null;
+		statusKepalaSekolah?: string | null;
+	};
 	murid: {
 		id?: number;
 		foto?: string | null;
@@ -69,7 +74,9 @@ function colEmpty(no: string, label: string): string {
 export function renderBiodataHTML(data: BiodataPrintData): string {
 	const { sekolah, murid, orangTua, wali, ttd, showBgLogo } = data;
 
-	const bgLogoSrc = showBgLogo ? sekolah.bgLogoSrc || getTutwuriBwDataUri() : null;
+	const bgLogoSrc = showBgLogo
+		? sekolah.bgLogoSrc || sekolah.logoSrc || getTutwuriBwDataUri()
+		: null;
 
 	const foto = data.murid.foto ?? null;
 

@@ -23,7 +23,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		if (!Number.isInteger(kokurikulerId) || !Number.isInteger(kelasId)) {
 			return json({ success: false, message: 'ID tidak valid' }, { status: 400 });
 		}
-		if (!(await canManageClassAcademics(locals.user, locals.sekolah.id, kelasId)))
+		if (!(await canManageClassAcademics(locals.user, locals.sekolah.id, kelasId, 'kokurikuler')))
 			return Response.json({ success: false, message: 'Kelas berada di luar penugasan.' }, { status: 403 });
 
 

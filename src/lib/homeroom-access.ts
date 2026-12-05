@@ -18,6 +18,10 @@ export function isHomeroomTeacher(user: HomeroomUser) {
 	return (hasRole(user, 'user') || user?.type === 'wali_kelas') && !!user?.waliKelasIds?.length;
 }
 
+export function isTeachingClassPage(path: string) {
+	return /^\/(intrakurikuler|asesmen-formatif|asesmen-sumatif|kokurikuler|asesmen-kokurikuler)(\/|$)/.test(path);
+}
+
 export function isHomeroomPage(path: string) {
 	return /^\/(murid|catatan-wali-kelas|status-akhir|nilai-akhir|kokurikuler|asesmen-kokurikuler|ekstrakurikuler|nilai-ekstrakurikuler|absen|akademik|cetak|cetak-raport|cetak-sr)(\/|$)/.test(
 		path

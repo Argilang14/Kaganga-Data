@@ -1,3 +1,4 @@
+import { dormToday } from '$lib/dormitory';
 import { error } from '@sveltejs/kit';
 import { hasSchoolWideOperationalAccess } from '$lib/access-position';
 import { asc, and, eq } from 'drizzle-orm';
@@ -218,25 +219,39 @@ export type KeasramaanPrintData = {
 async function placementReport(locals: App.Locals, url: URL, studentId: number) {
 	const placementId = optionalInteger('penempatan_id', url.searchParams.get('penempatan_id'));
 	const semesterId = optionalInteger('semester_id', url.searchParams.get('semester_id'));
+	const roomId = optionalInteger('kamar_id', url.searchParams.get('kamar_id'));
+	const history = placementId != null || url.searchParams.get('riwayat') === '1';
+	const currentPlacement = history ? '' : `
+	 AND p.mulai<=? AND p.selesai IS NULL
+	 AND k.aktif=1 AND g.aktif=1 AND k.deleted_at IS NULL AND g.deleted_at IS NULL
+	 AND g.semester_id=m.semester_id AND s.is_aktif=1 AND t.is_aktif=1`;
 	const [placement] = await evaluationRows<{ id: number; kamar_id: number; semester_id: number }>(
 		`SELECT p.id,p.kamar_id,m.semester_id
 	 FROM asrama_penempatan p JOIN murid_identity_link mi ON mi.identity_uid=p.identity_uid AND mi.sekolah_id=p.sekolah_id
-	 JOIN murid m ON m.id=mi.murid_id WHERE m.id=? AND p.sekolah_id=? AND (? IS NULL OR p.id=?)
-	 AND (? IS NULL OR m.semester_id=?) ORDER BY (p.selesai IS NULL) DESC,p.mulai DESC,p.id DESC LIMIT 1`,
+	 JOIN murid m ON m.id=mi.murid_id
+	 JOIN asrama_kamar k ON k.id=p.kamar_id AND k.sekolah_id=p.sekolah_id
+	 JOIN asrama g ON g.id=k.asrama_id AND g.sekolah_id=p.sekolah_id
+	 JOIN semester s ON s.id=m.semester_id JOIN tahun_ajaran t ON t.id=s.tahun_ajaran_id
+	 WHERE m.id=? AND p.sekolah_id=? AND (? IS NULL OR p.id=?)
+	 AND (? IS NULL OR m.semester_id=?) AND (? IS NULL OR p.kamar_id=?)
+	 ${currentPlacement} ORDER BY (p.selesai IS NULL) DESC,p.mulai DESC,p.id DESC LIMIT 1`,
 		[
 			studentId,
 			locals.sekolah!.id,
 			placementId ?? null,
 			placementId ?? null,
 			semesterId ?? null,
-			semesterId ?? null
+			semesterId ?? null,
+			roomId ?? null,
+			roomId ?? null,
+			...(history ? [] : [dormToday()])
 		]
 	);
 	if (!placement) error(404, 'Penempatan asrama murid tidak ditemukan pada periode ini.');
 	const scoped = new URL(url);
 	scoped.searchParams.set('kamar_id', String(placement.kamar_id));
 	scoped.searchParams.set('semester_id', String(placement.semester_id));
-	scoped.searchParams.set('riwayat', '1');
+	if (history) scoped.searchParams.set('riwayat', '1');
 	const ctx = await dormEvaluationContext({
 		locals,
 		url: scoped,

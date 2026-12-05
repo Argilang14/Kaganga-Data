@@ -34,7 +34,7 @@ export const GET = (async ({ locals, params }) => {
 	if (stored.kritCukup != null) url.searchParams.set('krit_cukup', String(stored.kritCukup));
 	if (stored.kritBaik != null) url.searchParams.set('krit_baik', String(stored.kritBaik));
 	if (stored.template) url.searchParams.set('template', stored.template);
-	if (stored.bgLogo) url.searchParams.set('bg_logo', '1');
+	if (typeof stored.bgLogo === 'boolean') url.searchParams.set('bg_logo', stored.bgLogo ? '1' : '0');
 	if (stored.raporPeriode) url.searchParams.set('rapor_periode', stored.raporPeriode);
 	if (stored.parentSignature) url.searchParams.set('ttd_wali', stored.parentSignature);
 	if (stored.orientation) url.searchParams.set('orientation', stored.orientation);

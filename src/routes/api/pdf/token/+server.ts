@@ -135,7 +135,7 @@ export const POST = (async ({ locals, request }) => {
 		url.searchParams.set('krit_baik', String(kriteria.kritBaik));
 	}
 	if (template) url.searchParams.set('template', template);
-	if (bgLogo) url.searchParams.set('bg_logo', '1');
+	if (typeof bgLogo === 'boolean') url.searchParams.set('bg_logo', bgLogo ? '1' : '0');
 	if (raporPeriode) url.searchParams.set('rapor_periode', raporPeriode);
 	if (parentSignature) url.searchParams.set('ttd_wali', parentSignature);
 	if (orientation) url.searchParams.set('orientation', orientation);

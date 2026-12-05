@@ -73,7 +73,7 @@ export async function load({ parent, url, depends, locals }) {
 		throw error(404, 'Data ekstrakurikuler tidak ditemukan');
 	}
 
-	await assertAcademicAssessmentAccess(locals, murid.id, ekstrak.kelasId);
+	await assertAcademicAssessmentAccess(locals, murid.id, ekstrak.kelasId, 'ekstrakurikuler');
 
 	// Ambil flag nilai_kosong per murid
 	const muridEkstrak = await db.query.tableMuridEkstrakurikuler.findFirst({
@@ -173,7 +173,7 @@ export const actions = {
 			return fail(400, { fail: 'Murid dan ekstrakurikuler tidak berada pada kelas yang sama' });
 		}
 
-		await assertAcademicAssessmentAccess(locals, muridId, ekstrakRecord.kelasId);
+		await assertAcademicAssessmentAccess(locals, muridId, ekstrakRecord.kelasId, 'ekstrakurikuler');
 
 		const tujuanRecords = await db.query.tableEkstrakurikulerTujuan.findMany({
 			columns: { id: true },

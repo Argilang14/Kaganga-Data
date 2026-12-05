@@ -39,6 +39,7 @@ const roleRules: Partial<Record<UserRole, readonly string[]>> = {
 		...basicAttendance,
 		'menu_intrakurikuler',
 		'menu_nilai_intrakurikuler',
+		'menu_kokurikuler',
 		'menu_jurnal',
 		'class_monitoring_lihat',
 		'class_monitoring_scan'
@@ -92,6 +93,7 @@ const roleRules: Partial<Record<UserRole, readonly string[]>> = {
 		'pimpinan_lihat'
 	],
 	waka_kesiswaan: [
+		'menu_ekstrakurikuler',
 		'menu_murid',
 		'murid_arsip',
 		'kelas_lihat',

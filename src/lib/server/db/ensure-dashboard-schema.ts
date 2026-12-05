@@ -3,7 +3,7 @@ import { ensureAsesmenKokurikulerSchema } from './ensure-asesmen-kokurikuler';
 import { ensureAsesmenSumatifSchema } from './ensure-asesmen-sumatif';
 import { ensureSchema } from './ensure-helper';
 
-async function ensureKehadiranMuridSchema() {
+export async function ensureKehadiranMuridSchema() {
 	await ensureSchema('kehadiran_murid', [
 		`CREATE TABLE IF NOT EXISTS "kehadiran_murid" (
 			"id" integer PRIMARY KEY AUTOINCREMENT NOT NULL,

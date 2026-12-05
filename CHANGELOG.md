@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.3.7 - 2026-12-05
+
+- Membuka edit lingkup materi dan tujuan pembelajaran untuk Guru Mapel sesuai penugasan, memperbaiki akses Guru PABP, dan menyesuaikan akses Kokurikuler serta Ekstrakurikuler.
+- Menyederhanakan Pindah Asrama dan menyaring asrama yang sudah dihapus atau dinonaktifkan dari pilihan cetak periode aktif.
+- Mengembalikan logo Biodata dan Rapor serta menyelaraskan sumber data profil murid, nilai, absensi, dan nama Orang Tua/Wali.
+- Menambahkan label NIP untuk Wali Asrama, Wali Asuh, dan Kepala Sekolah pada PDF Rapor Keasramaan.
+- Lihat [catatan rilis dan panduan pembaruan v2.3.7](docs/releases/v2.3.7.md).
+
 ## 2.3.6 - 2026-11-29
 
 - Penugasan Guru Mapel mengikuti pasangan kelas, semester, dan mapel. Wali Kelas dapat mengelola penilaian serta rekap akademik kelas binaannya.

@@ -64,7 +64,7 @@ function mapNilaiRecords(
 export async function load({ parent, url, depends, locals }) {
 	depends('app:asesmen-kokurikuler');
 	const { kelasAktif } = await parent();
-	if (kelasAktif?.id) await assertClassGradeOverviewAccess(locals, kelasAktif.id);
+	if (kelasAktif?.id) await assertClassGradeOverviewAccess(locals, kelasAktif.id, 'kokurikuler');
 	const meta: PageMeta = { title: 'Asesmen Kokurikuler' };
 
 	const requestedPageRaw = url.searchParams.get('page');
@@ -294,7 +294,7 @@ export const actions = {
 			return fail(400, { fail: 'Murid dan kokurikuler tidak berada pada kelas yang sama' });
 		}
 
-		await assertAcademicAssessmentAccess(locals, muridId, kokurikulerRecord.kelasId);
+		await assertAcademicAssessmentAccess(locals, muridId, kokurikulerRecord.kelasId, 'kokurikuler');
 
 		const dimensiList = sanitizeDimensionList(kokurikulerRecord.dimensi);
 		const dimensiSet = new Set(dimensiList);

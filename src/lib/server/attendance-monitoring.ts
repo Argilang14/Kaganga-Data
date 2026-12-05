@@ -49,7 +49,7 @@ export async function loadMonitoringSnapshot(
 		throw error(403, 'Sekolah di luar penugasan akun.');
 	if (!canAttendance(user, 'lihat')) throw error(403, 'Izin melihat absensi belum diberikan.');
 	const date = params.get('tanggal') ?? monitoringToday();
-	const dorm = await dormView(locals, params, cookies, true);
+	const dorm = await dormView(locals, params, cookies, { attendance: true });
 	if (!isSummaryDate(date) || date > monitoringToday())
 		throw error(400, 'Pilih tanggal valid, bukan tanggal mendatang.');
 	// A kitchen account never receives non-meal activity metadata, even with a forged tab.

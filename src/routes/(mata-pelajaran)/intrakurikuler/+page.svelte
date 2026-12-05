@@ -568,25 +568,13 @@
 									}`}
 									role="status"
 								></span>
-								{#if canManageMapel}
-									<a
-										class="btn btn-sm btn-soft shadow-none"
-										href={`/intrakurikuler/${mapel.editTpMapelId ?? mapel.id}/tp-rl`}
-									>
-										<Icon name="edit" />
-										Edit TP
-									</a>
-								{:else}
-									<button
-										type="button"
-										class="btn btn-sm btn-disabled shadow-none"
-										disabled
-										title="Anda tidak memiliki izin untuk mengedit"
-									>
-										<Icon name="edit" />
-										Edit TP
-									</button>
-								{/if}
+								<a
+									class="btn btn-sm btn-soft shadow-none"
+									href={`/intrakurikuler/${mapel.editTpMapelId ?? mapel.id}/tp-rl`}
+								>
+									<Icon name="edit" />
+									Edit TP
+								</a>
 							</div>
 						</td>
 						<td>

@@ -61,7 +61,7 @@ async function fetchStudentData(
 		url.searchParams.set('krit_cukup', String(body.criteria.kritCukup));
 		url.searchParams.set('krit_baik', String(body.criteria.kritBaik));
 	}
-	if (body.bgLogo) url.searchParams.set('bg_logo', '1');
+	if (typeof body.bgLogo === 'boolean') url.searchParams.set('bg_logo', body.bgLogo ? '1' : '0');
 	if (['rapor', 'piagam'].includes(body.docType) && body.includeSchoolMarks === true)
 		url.searchParams.set('school_marks', '1');
 	if (body.raporPeriode) url.searchParams.set('rapor_periode', body.raporPeriode);
@@ -148,8 +148,6 @@ export const POST = (async ({ locals, request }) => {
 	}));
 
 	const pdfBuffer = await generateBulkPDF(items);
-	const docLabel = body.docLabel || body.docType;
-	const kelasLabel = body.kelasLabel || 'Semua-Kelas';
 	const filename = documentPdfFilename(
 		body.docType,
 		allData[0],

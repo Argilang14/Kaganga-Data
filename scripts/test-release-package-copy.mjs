@@ -197,7 +197,7 @@ for (const [index, scenario] of ['fresh', 'upgrade'].entries()) {
 			for (const route of [
 				'/',
 				'/pegawai',
-				...(['2.3.1', '2.3.2', '2.3.3', '2.3.4', '2.3.5', '2.3.6'].includes(version)
+				...(['2.3.1', '2.3.2', '2.3.3', '2.3.4', '2.3.5', '2.3.6', '2.3.7'].includes(version)
 					? [
 							'/asrama/gedung',
 							'/asrama/kamar',
@@ -209,7 +209,7 @@ for (const [index, scenario] of ['fresh', 'upgrade'].entries()) {
 							'/murid/arsip/rapor?jenis=martikulasi&periode=ras'
 						]
 					: []),
-				...(['2.3.2', '2.3.3', '2.3.4', '2.3.5', '2.3.6'].includes(version)
+				...(['2.3.2', '2.3.3', '2.3.4', '2.3.5', '2.3.6', '2.3.7'].includes(version)
 					? [
 							'/murid/semua',
 							'/murid/pasif',
@@ -228,12 +228,15 @@ for (const [index, scenario] of ['fresh', 'upgrade'].entries()) {
 				'/ujian',
 				'/cetak?dokumen=kartu-ujian',
 				'/cetak?dokumen=kartu-ujian-meja',
-				...(['2.3.4', '2.3.5', '2.3.6'].includes(version)
+				...(['2.3.4', '2.3.5', '2.3.6', '2.3.7'].includes(version)
 					? ['/cetak?dokumen=daftar-wali-asuh', '/api/pdf/daftar-wali-asuh']
 					: []),
 				'/asesmen-martikulasi',
-				...(version === '2.3.6'
+				...(['2.3.6', '2.3.7'].includes(version)
 					? ['/intrakurikuler', '/asesmen-formatif', '/asesmen-sumatif', '/nilai-akhir']
+					: []),
+				...(version === '2.3.7'
+					? ['/absen', '/kokurikuler', '/asesmen-kokurikuler', '/ekstrakurikuler', '/nilai-ekstrakurikuler']
 					: []),
 				'/jurnal-mengajar',
 				'/berkas',
@@ -250,7 +253,7 @@ for (const [index, scenario] of ['fresh', 'upgrade'].entries()) {
 				const response = await fetch(base + route, { headers, redirect: 'manual' });
 				assert.equal(response.status, 200, `Paket upgrade ${route}`);
 			}
-			if (version === '2.3.6') {
+			if (['2.3.6', '2.3.7'].includes(version)) {
 				const activeClass = (await client.execute(
 					`SELECT k.id,k.sekolah_id FROM kelas k
 					 JOIN semester s ON s.id=k.semester_id JOIN tahun_ajaran t ON t.id=s.tahun_ajaran_id
@@ -271,7 +274,7 @@ for (const [index, scenario] of ['fresh', 'upgrade'].entries()) {
 					new Set(['jadwal_mata_pelajaran', 'mata_pelajaran'])
 				);
 			}
-			if (['2.3.3', '2.3.4', '2.3.5', '2.3.6'].includes(version)) {
+			if (['2.3.3', '2.3.4', '2.3.5', '2.3.6', '2.3.7'].includes(version)) {
 				for (const [table, column] of [
 					['qr_murid', 'token_value'],
 					['asrama', 'deleted_at'],
@@ -291,7 +294,7 @@ for (const [index, scenario] of ['fresh', 'upgrade'].entries()) {
 				assert.equal(header.split(';').length, 67, 'Template harus memuat 67 kolom');
 				assert.match(header, /Kode QR Murid/);
 			}
-			if (['2.3.4', '2.3.5', '2.3.6'].includes(version)) {
+			if (['2.3.4', '2.3.5', '2.3.6', '2.3.7'].includes(version)) {
 				const columns = (await client.execute('PRAGMA table_info(asrama)')).rows;
 				assert.ok(
 					columns.some((column) => column.name === 'semester_id'),

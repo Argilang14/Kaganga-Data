@@ -8,7 +8,8 @@ import {
 	normalizedIdentityText,
 	normalizedNisn,
 	sameMuridPerson,
-	validNisn
+	validNisn,
+	validNisnInput
 } from './murid-identity';
 
 type Reader = typeof db | DBTransaction;
@@ -77,10 +78,8 @@ export async function validateMuridIdentityInput(
 	options: { originalNisn?: string | null; imported?: boolean } = {}
 ) {
 	const nisn = normalizedNisn(input.nisn);
-	if (nisn && !validNisn(nisn) && (options.imported || input.nisn !== options.originalNisn)) {
-		throw new Error(
-			`NISN ${input.nisn} tidak valid. Gunakan 10 digit sebagai teks atau kosongkan jika belum tersedia; jangan menambah angka perkiraan.`
-		);
+	if (!validNisnInput(nisn) && (options.imported || input.nisn !== options.originalNisn)) {
+		throw new Error('Isi NISN dengan angka atau kosongkan jika belum tersedia.');
 	}
 	if (!normalizedIdentityText(input.nis)) throw new Error('NIS wajib diisi.');
 	if (input.id) {

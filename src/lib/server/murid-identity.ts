@@ -16,6 +16,10 @@ export function normalizedNisn(value: unknown) {
 	return !text || /^0+$/.test(text) || /^(-|belum(?:[ -].*)?|tidak ada)$/i.test(text) ? '' : text;
 }
 
+export function validNisnInput(value: unknown) {
+	return /^\d*$/.test(normalizedNisn(value));
+}
+
 export function validNisn(value: unknown) {
 	const text = normalizedNisn(value);
 	return /^\d{10}$/.test(text) && !/^0+$/.test(text);

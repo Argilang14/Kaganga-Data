@@ -6,13 +6,12 @@ type PdfParams = {
 	kelasId?: number;
 	penempatanId?: number;
 	tpMode?: string;
-	kritCukup?: number;
-	kritBaik?: number;
 	template?: '1' | '2';
 	bgLogo?: boolean;
 	raporPeriode?: string;
 	variant?: 'default' | 'sr';
 	parentSignature?: 'ayah' | 'ibu' | 'wali';
+	hidePresentRow?: boolean;
 	orientation?: 'landscape' | 'portrait';
 	layoutMode?: 'padat' | 'multi';
 	includeSchoolMarks?: boolean;

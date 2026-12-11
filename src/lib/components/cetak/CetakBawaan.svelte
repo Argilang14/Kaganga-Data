@@ -8,8 +8,8 @@
 	import PdfPreviewModal from '$lib/components/cetak/PdfPreviewModal.svelte';
 	import { responsePdfFilename } from '$lib/pdf-filename';
 	import { toast } from '$lib/components/toast.svelte';
-	import { onDestroy, onMount } from 'svelte';
-	import { DEFAULT_RAPOR_CRITERIA, type RaporPeriode } from '$lib/rapor-params';
+	import { onDestroy } from 'svelte';
+	import type { RaporPeriode } from '$lib/rapor-params';
 
 	type DocumentType = 'cover' | 'biodata' | 'rapor' | 'piagam' | 'keasramaan' | 'jurnal-mengajar';
 	type MuridData = {
@@ -66,24 +66,6 @@
 
 	// show TP listing: 'compact' | 'full-desc'
 	let fullTP = $state<'compact' | 'full-desc'>('compact');
-
-	let kritCukup = $state<number>(DEFAULT_RAPOR_CRITERIA.kritCukup);
-	let kritBaik = $state<number>(DEFAULT_RAPOR_CRITERIA.kritBaik);
-
-	onMount(async () => {
-		try {
-			const res = await fetch('/api/sekolah/rapor-kriteria');
-			if (res.ok) {
-				const json = await res.json();
-				const lc = json?.cukup;
-				const lb = json?.baik;
-				if (lc !== undefined && !Number.isNaN(Number(lc))) kritCukup = Number(lc);
-				if (lb !== undefined && !Number.isNaN(Number(lb))) kritBaik = Number(lb);
-			}
-		} catch {
-			// ignore
-		}
-	});
 
 	onDestroy(() => {
 		if (pdfPreviewUrl) URL.revokeObjectURL(pdfPreviewUrl);
@@ -211,7 +193,6 @@
 							: undefined,
 					semesterId: documentType === 'keasramaan' ? data.dormReport?.semesterId : undefined,
 					tpMode: fullTP,
-					kriteria: { kritCukup, kritBaik },
 					template: documentType === 'piagam' ? selectedTemplate : undefined,
 					docLabel,
 					bgLogo: showBgLogo,
@@ -337,7 +318,6 @@
 							: undefined,
 					semesterId: documentType === 'keasramaan' ? data.dormReport?.semesterId : undefined,
 					tpMode: fullTP === 'full-desc' ? 'full-desc' : undefined,
-					criteria: { kritCukup, kritBaik },
 					template: documentType === 'piagam' ? selectedTemplate : undefined,
 					docLabel: selectedDocumentEntry?.label ?? documentType,
 					kelasLabel: kelasAktifLabel ? kelasAktifLabel.replace(/\s+/g, '') : 'Semua-Kelas',
@@ -414,35 +394,16 @@
 		isRaporSelected={selectedDocument === 'rapor'}
 		isBiodataSelected={selectedDocument === 'biodata'}
 		isKeasramaanSelected={selectedDocument === 'keasramaan'}
-		{kritCukup}
-		{kritBaik}
 		tpMode={fullTP}
 		kelasId={data.kelasId}
 		{showBgLogo}
 		onToggleBgLogo={(value: boolean) => {
 			showBgLogo = value;
 		}}
-		onSetKriteria={(cukup: number, baik: number) => {
-			kritCukup = cukup;
-			kritBaik = baik;
-			fetch('/api/sekolah/rapor-kriteria', {
-				method: 'PUT',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({ cukup: kritCukup, baik: kritBaik })
-			})
-				.then(async (res) => {
-					if (res.ok) {
-						toast('Kriteria rapor tersimpan di server.', 'success');
-					} else {
-						const payload = await res.json().catch(() => ({}));
-						console.error('Gagal menyimpan kriteria rapor', payload);
-						toast(payload?.error ?? 'Gagal menyimpan kriteria rapor.', 'error');
-					}
-				})
-				.catch((err) => {
-					console.error('Error saving kriteria rapor', err);
-					toast('Gagal menyimpan kriteria rapor (jaringan).', 'error');
-				});
+		onCriteriaSaved={() => {
+			if (pdfPreviewUrl) URL.revokeObjectURL(pdfPreviewUrl);
+			pdfPreviewUrl = '';
+			pdfModalOpen = false;
 		}}
 		onToggleFullTP={(value: 'compact' | 'full-desc') => {
 			fullTP = value;

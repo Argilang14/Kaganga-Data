@@ -657,13 +657,21 @@
 	}
 }
 
+@container dashboard (min-width: 84rem) {
+	.dashboard-shell
+		.dashboard-bottom-grid:not(.dashboard-bottom-grid--paired)
+		.dashboard-progress-items {
+		grid-template-columns: repeat(4, minmax(0, 1fr));
+	}
+}
+
 @media (min-width: 640px) {
 	.dashboard-shell .dashboard-school-stats {
 		grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
 	}
 }
 
-@media (min-width: 768px) {
+@container dashboard (min-width: 768px) {
 	.dashboard-shell .dashboard-activity-grid {
 		grid-template-columns: repeat(min(3, var(--activity-columns)), minmax(0, 1fr));
 		padding: 16px 8px;

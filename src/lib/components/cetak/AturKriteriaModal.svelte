@@ -1,15 +1,24 @@
 <script lang="ts">
 	import Icon from '../icon.svelte';
+	import type { RaporCriteria } from '$lib/rapor-params';
 
-	// Component rendered inside the global modal. Parent reads DOM inputs by id.
-	export let cukupUpper: number = 85;
-	export let baikUpper: number = 95;
-	// local state so UI updates while user types
-	let localCukup: number | string = cukupUpper;
-	let localBaik: number | string = baikUpper;
+	export let kelasNama: string;
+	export let tahunAjaran: string;
+	export let semester: string;
+	export let criteria: RaporCriteria;
+	export let defaults: RaporCriteria;
+	export let usesSchoolCriteria: boolean;
+	export let canEdit: boolean;
+	let localCukup = criteria.kritCukup;
+	let localBaik = criteria.kritBaik;
+	let reset = false;
 </script>
 
-<div class="space-y-4">
+<form id="rapor-criteria-form" class="space-y-4" on:submit|preventDefault>
+	<p class="text-sm">
+		<strong>Kelas {kelasNama}</strong> · Semester {semester} · {tahunAjaran}
+	</p>
+	<input type="hidden" name="reset" value={reset ? '1' : '0'} />
 	<div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
 		<fieldset class="fieldset">
 			<legend class="fieldset-legend">Batas atas Perlu Bimbingan</legend>
@@ -31,12 +40,15 @@
 			<legend class="fieldset-legend">Batas atas Cukup</legend>
 			<div class="form-control mt-2">
 				<input
-					id="krit-cukup"
+					name="cukup"
 					type="number"
 					class="input input-bordered dark:bg-base-200 w-full dark:border-none"
 					bind:value={localCukup}
 					min="0"
 					max="100"
+					required
+					readonly={!canEdit}
+					on:input={() => (reset = false)}
 					aria-label="Batas atas nilai cukup"
 				/>
 				<p class="text-base-content/60 mt-1 text-xs">KKM ≤ nilai ≤ nilai ini dianggap 'Cukup'.</p>
@@ -47,12 +59,15 @@
 			<legend class="fieldset-legend">Batas atas Baik</legend>
 			<div class="form-control mt-2">
 				<input
-					id="krit-baik"
+					name="baik"
 					type="number"
 					class="input input-bordered dark:bg-base-200 w-full dark:border-none"
 					bind:value={localBaik}
 					min="0"
 					max="100"
+					required
+					readonly={!canEdit}
+					on:input={() => (reset = false)}
 					aria-label="Batas atas nilai baik"
 				/>
 				<p class="text-base-content/60 mt-1 text-xs">
@@ -78,31 +93,32 @@
 		</fieldset>
 	</div>
 
-	<div class="mt-4 flex items-center justify-between">
+	{#if canEdit}
 		<button
 			type="button"
 			class="btn btn-sm btn-outline"
 			on:click={() => {
-				localCukup = 85;
-				localBaik = 95;
-				// update DOM inputs (they're bound so this suffices)
+				localCukup = defaults.kritCukup;
+				localBaik = defaults.kritBaik;
+				reset = true;
 			}}
 		>
-			Reset ke default
+			Gunakan batas sekolah
 		</button>
-	</div>
-	<div role="alert" class="alert alert-warning">
-		<Icon name="warning" class="text-xl" />
-		<span
-			>Hati-hati dalam menentukan <strong>batas atas nilai Cukup</strong>, jika bentrok dengan nilai
-			KKM akan menyebabkan error.</span
-		>
-	</div>
-	<div role="alert" class="alert alert-info">
+		<p class="text-base-content/70 text-sm">
+			Batas Cukup minimal sama dengan KKM tertinggi di kelas ini. Batas Baik harus lebih tinggi.
+		</p>
+	{/if}
+	<div class="alert alert-info">
 		<Icon name="info" class="text-xl" />
 		<span>
-			Pengaturan ini akan disimpan di server untuk sekolah aktif. Perubahan akan berlaku untuk semua
-			pengguna yang mengakses sekolah ini (tergantung izin server).</span
+			{#if reset}
+				Klik Simpan untuk memakai batas sekolah.
+			{:else if usesSchoolCriteria}
+				Kelas ini memakai batas sekolah.
+			{:else}
+				Kelas ini memiliki batas penilaian sendiri untuk semester terpilih.
+			{/if}</span
 		>
 	</div>
-</div>
+</form>

@@ -1099,11 +1099,11 @@ function renderAttendanceRows(data: RaporPrintData): string {
 	const rows = [
 		['Hadir', hadir, ''],
 		['Alpa', tanpaKeterangan, ''],
-		['Ijin', izin, ''],
+		['Izin', izin, ''],
 		['Sakit', sakit, '']
 	] as const;
 
-	return rows
+	return (data.hidePresentRow ? rows.slice(1) : rows)
 		.map(
 			([label, count, note], index) => `<tr>
 	<td class="sr-col-no">${index + 1}</td>

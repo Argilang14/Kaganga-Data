@@ -40,7 +40,8 @@ import {
 	muridIdentityKey,
 	normalizedIdentityText,
 	normalizedNisn,
-	validNisn
+	validNisn,
+	validNisnInput
 } from '$lib/server/murid-identity';
 import { writeAuditLog } from '$lib/server/audit-log';
 import {
@@ -295,7 +296,7 @@ function planRows(parsed: ParsedFile, context: ImportContext, state: Snapshot) {
 	for (const source of parsed.rows) {
 		for (const header of ['NIK', 'NISN', 'NIS', 'UID Kaganga', 'Kode QR Murid']) {
 			const value = source.fields[header];
-			if (!value) continue;
+			if (!value || (header === 'NISN' && !validNisn(value))) continue;
 			const key =
 				header + ':' + (header === 'Kode QR Murid' ? value : normalizedIdentityText(value));
 			seen.set(key, [...(seen.get(key) ?? []), source.row]);
@@ -314,7 +315,8 @@ function planRows(parsed: ParsedFile, context: ImportContext, state: Snapshot) {
 		for (const header of ['NIK', 'No. KK', 'NIK Ayah', 'NIK Ibu Kandung', 'NIK Wali'])
 			if (f[header] && !/^\d{16}$/.test(f[header]))
 				errors.push(`${header} harus 16 digit teks atau dikosongkan.`);
-		if (f.NISN && !validNisn(f.NISN)) errors.push('NISN harus 10 digit teks atau dikosongkan.');
+		if (!validNisnInput(f.NISN)) errors.push('Isi NISN dengan angka atau kosongkan jika belum tersedia.');
+		const officialNisn = validNisn(f.NISN) ? f.NISN : '';
 		if (f.Desil && !/^(?:[1-9]|10)$/.test(f.Desil)) errors.push('Desil harus 1 sampai 10.');
 		if (f['Tanggal Masuk'] && !exchangeDate(f['Tanggal Masuk']))
 			errors.push('Tanggal Masuk tidak sah.');
@@ -330,7 +332,7 @@ function planRows(parsed: ParsedFile, context: ImportContext, state: Snapshot) {
 				errors.push(`${header} ganda pada baris ${duplicates.join(', ')}.`);
 		}
 		const temporaryNis = `TMP-${digest(
-			`${context.schoolId}:${f.NIK || f.NISN || normalizedIdentityText(name) + ':' + birth}`
+			`${context.schoolId}:${f.NIK || officialNisn || normalizedIdentityText(name) + ':' + birth}`
 		)
 			.slice(0, 12)
 			.toUpperCase()}`;
@@ -338,7 +340,7 @@ function planRows(parsed: ParsedFile, context: ImportContext, state: Snapshot) {
 			(student) =>
 				(f['UID Kaganga'] && uidById.get(student.id) === f['UID Kaganga']) ||
 				(f.NIK && student.nik === f.NIK) ||
-				(f.NISN && normalizedNisn(student.nisn) === f.NISN) ||
+				(officialNisn && normalizedNisn(student.nisn) === officialNisn) ||
 				(f.NIS && normalizedIdentityText(student.nis) === normalizedIdentityText(f.NIS)) ||
 				(student.nis === temporaryNis &&
 					state.sources.some(
@@ -838,7 +840,8 @@ export async function exportStudentExchange(context: ImportContext, passive = fa
 			'Jenis NIS': source?.temporaryNis === student.nis ? 'Sementara' : 'Sekolah',
 			'UID Kaganga': uid ?? '',
 			'Status Murid': passive
-				? (lifecycle?.placementStatus ?? (status === 'aktif' ? 'pasif' : status))
+				? (lifecycle?.placementStatus ??
+					(status === 'aktif' ? (lifecycle?.waitingDormPlacement ? 'pindah_asrama' : 'pasif') : status))
 				: status === 'aktif' && (!student.kelasId || !placement)
 					? 'pasif'
 					: status,
@@ -890,11 +893,11 @@ export async function studentExchangeWorkbook(records: StudentExchangeFields[], 
 		],
 		[
 			'Wajib',
-			'Nama Peserta Didik, Tanggal Lahir, dan Jenis Kelamin. NIK/NISN/NIS membantu mencocokkan siswa lama.'
+			'Isi Nama Peserta Didik, Tanggal Lahir, dan Jenis Kelamin. NIK, NIS, dan NISN 10 digit membantu mencocokkan murid lama.'
 		],
 		[
 			'Nomor identitas',
-			'Gunakan format teks agar nol di depan tetap tersimpan. NIK/KK: 16 digit; NISN: 10 digit atau kosong.'
+			'Gunakan format teks agar nol di depan tetap tersimpan. NIK dan KK memakai 16 digit. Isi NISN dengan angka atau kosongkan jika belum tersedia.'
 		],
 		[
 			'Tanggal dan gender',

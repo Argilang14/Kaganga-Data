@@ -1,6 +1,6 @@
 #define AppName "Kaganga"
-#define AppVersion "2.3.7"
-#define AppFileVersion "2.3.7.0"
+#define AppVersion "2.3.8"
+#define AppFileVersion "2.3.8.0"
 #define StagePath "..\\dist\\windows\\stage\\Kaganga"
 
 [Setup]

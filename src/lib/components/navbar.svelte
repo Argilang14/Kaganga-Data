@@ -1,9 +1,9 @@
 <script lang="ts">
-	import { isTeachingClassPage } from '$lib/homeroom-access';
-	import { hasRole } from '$lib/user-role';
+	import { canAccessMenu } from '$lib/role-menu-access';
+	import { hasSchoolWideAttendanceAccess } from '$lib/attendance-access';
+	import { schoolWideDorm } from '$lib/user-role';
 	/* eslint-disable svelte/no-navigation-without-resolve */
 	import { page } from '$app/state';
-	import { canInputMartikulasi } from '$lib/martikulasi-access';
 	import { onNavigate } from '$app/navigation';
 	import DarkMode from '$lib/components/dark-mode.svelte';
 	import Icon from '$lib/components/icon.svelte';
@@ -47,8 +47,10 @@
 	let taskButtonRef = $state<HTMLButtonElement | null>(null);
 	let notificationCount = $state(0);
 	const daftarKelas = $derived(page.data.daftarKelas ?? []);
+	const kelasSwitcher = $derived(page.data.kelasSwitcher ?? []);
 	const kelasAktif = $derived(page.data.kelasAktif ?? null);
 	const daftarAsrama = $derived(page.data.daftarAsrama ?? []);
+	const asramaSwitcher = $derived(page.data.asramaSwitcher ?? []);
 	const asramaAktif = $derived(page.data.asramaAktif ?? null);
 	const asramaContext = $derived(
 		['/keasramaan', '/asesmen-keasramaan', '/catatan-wali-asrama', '/rekap-nilai-asrama'].some(
@@ -101,42 +103,33 @@
 	import { resolveHelpFile } from '$lib/help-maps';
 
 	function buildKelasHref(kelasId: number) {
+		if (!daftarKelas.some((kelas) => kelas.id === kelasId)) {
+			const destination = hasSchoolWideAttendanceAccess(user)
+				? '/administrasi/absensi/monitoring'
+				: '/intrakurikuler';
+			return `${destination}?kelas_id=${kelasId}`;
+		}
 		const params = new SvelteURLSearchParams(page.url.search);
 		params.set('kelas_id', String(kelasId));
-		if (page.url.pathname === '/murid') params.delete('page');
-		const query = params.toString();
-		return query ? `${page.url.pathname}?${query}` : page.url.pathname;
-	}
-
-	function hasPindahPermission() {
-		if (isTeachingClassPage(page.url.pathname) && hasRole(user, 'user')) return true;
-		if (page.url.pathname === '/asesmen-martikulasi' && canInputMartikulasi(user)) return true;
-		if (user?.type === 'wali_asuh' || user?.type === 'wali_asrama') return true;
-		const perms = user?.permissions ?? [];
-		return perms.includes('kelas_pindah');
-	}
-
-	function handleKelasClick(e: MouseEvent) {
-		if (hasPindahPermission()) {
-			// allow navigation
-			return;
+		params.delete('page');
+		if (page.url.pathname === '/administrasi/absensi/monitoring') {
+			params.delete('jenjang');
+			params.delete('kamar_id');
 		}
-		// prevent navigation and show logout confirmation modal
-		e.preventDefault();
-		showModal({
-			title: 'Konfirmasi Keluar',
-			body: 'Anda tidak mempunyai akses untuk Pindah Kelas secara langsung, silahkan login ulang ke kelas yang dituju. Keluar sekarang?',
-			dismissible: true,
-			onPositive: {
-				label: 'Keluar',
-				icon: 'export',
-				action: ({ close }: { close: () => void }) => {
-					close();
-					logout();
-				}
-			},
-			onNegative: { label: 'Batal', icon: 'close' }
-		});
+		return `${page.url.pathname}?${params}`;
+	}
+
+	function buildAsramaHref(roomId: number) {
+		const monitoring = '/administrasi/absensi/monitoring';
+		const monitoringHref = monitoring + '?tab=asrama&kamar_id=' + roomId;
+		if (page.url.pathname === monitoring || (!schoolWideDorm(user) && hasSchoolWideAttendanceAccess(user)))
+			return monitoringHref;
+		const href = dormViewHref(page.url.pathname, page.url.search, roomId);
+		if (daftarAsrama.some((room) => room.id === roomId) && canAccessMenu(user, href.split('?')[0]))
+			return href;
+		if (canAccessMenu(user, '/murid/asrama')) return `/murid/asrama?kamar_id=${roomId}`;
+		if (canAccessMenu(user, '/asrama/penghuni')) return `/asrama/penghuni?kamar_id=${roomId}`;
+		return monitoringHref;
 	}
 
 	/**
@@ -401,7 +394,7 @@
 							</div>
 						</div>
 
-						{#if daftarKelas.length}
+						{#if kelasSwitcher.length}
 							<details
 								class="bg-base-300 dark:bg-base-200 collapse-plus collapse mt-6 rounded-b-none"
 							>
@@ -410,12 +403,11 @@
 								<div
 									class="border-base-100 flex max-h-[30vh] flex-col overflow-y-auto border-t-3 p-1"
 								>
-									{#each daftarKelas as kelas (kelas.id)}
+									{#each kelasSwitcher as kelas (kelas.id)}
 										{@const label = kelas.fase ? `${kelas.nama} - ${kelas.fase}` : kelas.nama}
 										<a
 											class="btn btn-ghost btn-sm justify-start text-left shadow-none"
 											href={buildKelasHref(kelas.id)}
-											onclick={handleKelasClick}
 											class:active={kelasAktif?.id === kelas.id}
 										>
 											{label}
@@ -423,21 +415,17 @@
 									{/each}
 								</div>
 							</details>
-						{:else}
-							<p class="text-base-content/70 mt-6 text-sm">
-								Belum ada data kelas yang dapat dipilih.
-							</p>
 						{/if}
 
-						{#if daftarAsrama.length}
+						{#if asramaSwitcher.length}
 							<details class="bg-base-200 collapse-plus collapse mt-1 rounded-none">
 								<summary class="collapse-title font-semibold">Pindah Asrama</summary>
 								<div class="flex max-h-[30vh] flex-col overflow-y-auto p-1">
-									{#each daftarAsrama as kamar (kamar.id)}
+									{#each asramaSwitcher as kamar (kamar.id)}
 										<a
 											class="btn btn-ghost btn-sm h-auto min-h-9 justify-start whitespace-normal py-2 text-left"
 											class:btn-active={asramaAktif?.id === kamar.id}
-											href={dormViewHref(page.url.pathname, page.url.search, kamar.id)}
+											href={buildAsramaHref(kamar.id)}
 											>{kamar.asrama === kamar.nama
 												? kamar.nama
 												: `${kamar.asrama} / ${kamar.nama}`}</a

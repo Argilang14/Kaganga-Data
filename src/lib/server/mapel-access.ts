@@ -7,6 +7,7 @@ import {
 	tableMataPelajaran
 } from '$lib/server/db/schema';
 import { agamaMapelNames, agamaParentName, pksMapelNames, pksParentName } from '$lib/statics';
+import { isPapbParent, isPapbSubject, papbVariantKey } from '$lib/papb';
 import { and, eq, inArray, or, type SQL } from 'drizzle-orm';
 
 // Akses penilaian per kelas menggunakan ID mapel yang ditugaskan secara langsung.
@@ -44,14 +45,6 @@ type MapelInti = { id: number; kelasId: number; nama: string | null };
 
 function norm(value: string | null | undefined) {
 	return (value ?? '').trim().toLowerCase();
-}
-
-const agamaNames = new Set(agamaMapelNames.map(norm));
-
-function agamaKey(name: string | null): string | null {
-	const key = norm(name);
-	if (key === 'pabp' || key === 'papb') return norm(agamaParentName);
-	return agamaNames.has(key) ? key : null;
 }
 
 const FAMILIES: Array<{ members: string[]; parent: string }> = [
@@ -123,32 +116,45 @@ export async function getAksesMapelUser(
 		if (!target || target.sekolahId !== account?.sekolahId || !classIds.includes(target.id))
 			return { ids: new Set(), names: new Set(), rawNames: new Set() };
 
-		const localRows = intiRows.filter((row) => row.kelasId === target.id);
-		const localAgama = localRows.flatMap((row) => agamaKey(row.nama) ?? []);
-		// Older PABP accounts use an agama ID from one class and separately list their teaching classes.
-		const agama = new Set(localAgama.length ? localAgama : intiRows.flatMap((row) => {
-			if (
-				!target.semester?.isAktif || !target.tahunAjaran?.isAktif ||
-				row.kelas.sekolahId !== target.sekolahId ||
-				row.kelas.semesterId !== target.semesterId ||
-				row.kelas.tahunAjaranId !== target.tahunAjaranId
-			) return [];
-			return agamaKey(row.nama) ?? [];
-		}));
-		if (target.semester?.isAktif && target.tahunAjaran?.isAktif && (localAgama.length || agama.size === 1)) {
+		const isActive = target.semester?.isAktif && target.tahunAjaran?.isAktif;
+		const targetRows = intiRows.filter((row) => row.kelasId === target.id);
+		const localRows = targetRows.filter(
+			(row) => !isPapbSubject(row.nama) || (isActive && papbVariantKey(row.nama))
+		);
+		// Older accounts can carry one specific PAPB assignment plus a list of teaching classes.
+		const legacyAgama = new Set(
+			intiRows.flatMap((row) => {
+				if (
+					row.kelas.sekolahId !== target.sekolahId ||
+					row.kelas.semesterId !== target.semesterId ||
+					row.kelas.tahunAjaranId !== target.tahunAjaranId
+				)
+					return [];
+				return papbVariantKey(row.nama) ?? [];
+			})
+		);
+		if (isActive && targetRows.length === 0 && legacyAgama.size === 1) {
 			const local = await db.query.tableMataPelajaran.findMany({
 				columns: { id: true, nama: true },
 				where: eq(tableMataPelajaran.kelasId, target.id)
 			});
-			const seen = new Set(localRows.map((row) => row.id));
 			for (const row of local) {
-				const key = agamaKey(row.nama);
-				if (key && !seen.has(row.id) && (agama.has(key) || agama.has(norm(agamaParentName)))) {
-					localRows.push({ ...row, kelasId: target.id, kelas: target, dapodikPembelajaranId: null });
+				const key = papbVariantKey(row.nama);
+				if (key && legacyAgama.has(key)) {
+					localRows.push({
+						...row,
+						kelasId: target.id,
+						kelas: target,
+						dapodikPembelajaranId: null
+					});
 				}
 			}
 		}
 		intiRows = localRows;
+		ids.clear();
+		for (const row of intiRows) ids.add(row.id);
+	} else {
+		intiRows = intiRows.filter((row) => !isPapbParent(row.nama));
 		ids.clear();
 		for (const row of intiRows) ids.add(row.id);
 	}
@@ -163,7 +169,9 @@ export async function getAksesMapelUser(
 	}
 
 	// Expand Dapodik families only for callers without a class scope.
-	const subParents = targetKelasId ? [] : intiRows.filter((row) => row.dapodikPembelajaranId);
+	const subParents = targetKelasId
+		? []
+		: intiRows.filter((row) => row.dapodikPembelajaranId && !isPapbSubject(row.nama));
 	const pasangan = subParents.map((row): SQL =>
 		and(
 			eq(tableMataPelajaran.kelasId, row.kelasId),

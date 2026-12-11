@@ -66,6 +66,9 @@ export function isFullAccess(user: RoleUser) {
 export function schoolWideAcademic(user: RoleUser) {
 	return isFullAccess(user) || hasRole(user, 'waka_kurikulum', 'operator');
 }
+export function canSwitchSchoolContext(user: RoleUser) {
+	return isFullAccess(user) || hasRole(user, 'operator', 'waka_kesiswaan', 'waka_kurikulum', 'waka_humas');
+}
 export function schoolWideDorm(user: RoleUser) {
 	return schoolWideAcademic(user) || hasRole(user, 'waka_keasramaan');
 }

@@ -216,6 +216,31 @@ export type KeasramaanPrintData = {
 	catatanWaliAsrama?: string;
 };
 
+async function caregiverSignature(
+	pupil: Pick<
+		typeof tableMurid.$inferSelect,
+		'sekolahId' | 'waliAsuhPegawaiId' | 'waliAsuhNama' | 'waliAsuhNip'
+	>,
+	current: boolean,
+	snapshot?: { nama: string | null; nip: string | null }
+): Promise<KeasramaanPrintData['waliAsuh']> {
+	if (current && pupil.waliAsuhPegawaiId) {
+		const profile = await db.query.tablePegawai.findFirst({
+			columns: { nama: true, nip: true },
+			where: and(
+				eq(tablePegawai.id, pupil.waliAsuhPegawaiId),
+				eq(tablePegawai.sekolahId, pupil.sekolahId)
+			)
+		});
+		if (profile?.nama.trim()) return { nama: profile.nama.trim(), nip: profile.nip?.trim() ?? '' };
+	}
+	if (snapshot?.nama?.trim())
+		return { nama: snapshot.nama.trim(), nip: snapshot.nip?.trim() ?? '' };
+	return pupil.waliAsuhNama?.trim()
+		? { nama: pupil.waliAsuhNama.trim(), nip: pupil.waliAsuhNip?.trim() ?? '' }
+		: null;
+}
+
 async function placementReport(locals: App.Locals, url: URL, studentId: number) {
 	const placementId = optionalInteger('penempatan_id', url.searchParams.get('penempatan_id'));
 	const semesterId = optionalInteger('semester_id', url.searchParams.get('semester_id'));
@@ -325,7 +350,7 @@ async function placementReport(locals: App.Locals, url: URL, studentId: number) 
 		`SELECT w.nama_snapshot nama,e.nip FROM asrama_penugasan w JOIN pegawai e ON e.id=w.pegawai_id WHERE w.kamar_id=? AND w.peran='utama' AND w.mulai<=? AND (w.selesai IS NULL OR w.selesai>?) ORDER BY w.mulai DESC LIMIT 1`,
 		[placement.kamar_id, signatureDate, signatureDate]
 	);
-	const [caregiver] = await evaluationRows<{ nama: string; nip: string }>(
+	const [caregiver] = await evaluationRows<{ nama: string | null; nip: string | null }>(
 		`SELECT n.wali_asuh_nama_snapshot nama,n.wali_asuh_nip_snapshot nip FROM asrama_evaluasi_nilai n JOIN asrama_evaluasi_tujuan t ON t.id=n.tujuan_id JOIN asrama_evaluasi e ON e.id=t.evaluasi_id WHERE n.penempatan_id=? AND e.semester_id=? AND n.wali_asuh_nama_snapshot IS NOT NULL ORDER BY n.updated_at DESC,n.id DESC LIMIT 1`,
 		[placement.id, ctx.period.id]
 	);
@@ -351,9 +376,11 @@ async function placementReport(locals: App.Locals, url: URL, studentId: number) 
 		periode: { tahunAjaran: ctx.period.tahun, semester: ctx.period.nama },
 		waliAsrama: guardian ?? null,
 		waliKelas: null,
-		waliAsuh:
-			caregiver ??
-			(pupil.waliAsuhNama ? { nama: pupil.waliAsuhNama, nip: pupil.waliAsuhNip ?? '' } : null),
+		waliAsuh: await caregiverSignature(
+			pupil,
+			Boolean(ctx.period.aktif && selected.selesai === null && url.searchParams.get('riwayat') !== '1'),
+			caregiver
+		),
 		kepalaSekolah: school.kepalaSekolah
 			? { nama: school.kepalaSekolah.nama, nip: school.kepalaSekolah.nip ?? '' }
 			: null,
@@ -677,9 +704,15 @@ export async function getKeasramaanPreviewPayload({ locals, url }: KeasramaanCon
 		waliKelas: kelasData.waliKelas
 			? { nama: kelasData.waliKelas.nama, nip: kelasData.waliKelas.nip ?? '' }
 			: null,
-		waliAsuh: murid.waliAsuhNama
-			? { nama: murid.waliAsuhNama, nip: murid.waliAsuhNip ?? '' }
-			: null,
+		waliAsuh: await caregiverSignature(
+			murid,
+			Boolean(
+				kelasData.semester?.isAktif &&
+					kelasData.tahunAjaran?.isAktif &&
+					murid.kelasId === kelasData.id &&
+					url.searchParams.get('riwayat') !== '1'
+			)
+		),
 		kepalaSekolah: sekolah.kepalaSekolah
 			? ({
 					nama: sekolah.kepalaSekolah.nama,

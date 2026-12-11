@@ -1,11 +1,18 @@
 export const passiveStatusLabels = {
 	naik_kelas: 'Menunggu naik kelas',
 	pindah_kelas: 'Menunggu pindah kelas',
+	pindah_asrama: 'Menunggu pindah asrama',
 	pindah: 'Pindah sekolah',
 	keluar: 'Keluar sekolah',
 	alumni: 'Lulus'
 } as const;
 export type PassiveStatus = keyof typeof passiveStatusLabels;
+
+export function isClassPlacementWait(
+	reason: PassiveStatus
+): reason is 'naik_kelas' | 'pindah_kelas' {
+	return reason === 'naik_kelas' || reason === 'pindah_kelas';
+}
 
 export function passiveInput(form: FormData, today: string) {
 	const reason = String(form.get('reason') ?? '');

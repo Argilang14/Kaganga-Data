@@ -11,7 +11,7 @@ Mengarsipkan satu murid dapat menyembunyikan murid lain yang bernomor sama.
 - Setiap orang memiliki UID internal; baris tiap semester tetap memakai ID masing-masing.
 - NISN bukan lagi kunci status aktif/arsip. Nol awal dipertahankan sebagai teks.
 - NISN kosong atau placeholder tidak menggabungkan murid dan boleh dikosongkan.
-- NISN baru harus 10 digit. Konflik identitas pada tambah/edit/impor ditolak.
+- NISN boleh disimpan dengan jumlah digit yang tersedia. Pencocokan otomatis berdasarkan NISN memakai 10 digit. Konflik identitas pada tambah, edit, dan impor ditolak.
 - Nilai lama yang tidak valid tidak diubah menjadi nomor perkiraan secara otomatis.
 - Pengarsipan satu/massal mempertahankan nilai, presensi, QR, foto, dan riwayat kelas.
 - Ekspor tersedia untuk aktif, arsip, atau semua status pada semester aktif.

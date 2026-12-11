@@ -1,4 +1,5 @@
 import { assertAcademicAssessmentAccess } from '$lib/server/academic-assessment-access';
+import { isPapbParent, matchesPapbVariant } from '$lib/papb';
 import db from '$lib/server/db';
 import { calculateSumatifRts } from '$lib/sumatif-rts';
 import { ensureAsesmenSumatifSchema } from '$lib/server/db/ensure-asesmen-sumatif';
@@ -25,22 +26,7 @@ function normalizeText(value: string | null | undefined) {
 	return value?.trim().toLowerCase() ?? '';
 }
 
-const AGAMA_BASE_SUBJECT = 'Pendidikan Agama dan Budi Pekerti';
 const PKS_BASE_SUBJECT = 'Pendalaman Kitab Suci';
-const AGAMA_VARIANT_MAP: Record<string, string> = {
-	islam: 'Pendidikan Agama Islam dan Budi Pekerti',
-	kristen: 'Pendidikan Agama Kristen dan Budi Pekerti',
-	protestan: 'Pendidikan Agama Kristen dan Budi Pekerti',
-	katolik: 'Pendidikan Agama Katolik dan Budi Pekerti',
-	katholik: 'Pendidikan Agama Katolik dan Budi Pekerti',
-	hindu: 'Pendidikan Agama Hindu dan Budi Pekerti',
-	budha: 'Pendidikan Agama Buddha dan Budi Pekerti',
-	buddha: 'Pendidikan Agama Buddha dan Budi Pekerti',
-	buddhist: 'Pendidikan Agama Buddha dan Budi Pekerti',
-	khonghucu: 'Pendidikan Agama Khonghucu dan Budi Pekerti',
-	'khong hu cu': 'Pendidikan Agama Khonghucu dan Budi Pekerti',
-	konghucu: 'Pendidikan Agama Khonghucu dan Budi Pekerti'
-};
 const PKS_VARIANT_MAP: Record<string, string> = {
 	islam: 'Pendalaman Kitab Suci Islam',
 	kristen: 'Pendalaman Kitab Suci Kristen',
@@ -55,10 +41,6 @@ const PKS_VARIANT_MAP: Record<string, string> = {
 	'khong hu cu': 'Pendalaman Kitab Suci Khonghucu',
 	konghucu: 'Pendalaman Kitab Suci Khonghucu'
 };
-function resolveAgamaVariantName(agama: string | null | undefined) {
-	const normalized = normalizeText(agama);
-	return AGAMA_VARIANT_MAP[normalized] ?? null;
-}
 function resolvePksVariantName(agama: string | null | undefined) {
 	const normalized = normalizeText(agama);
 	return PKS_VARIANT_MAP[normalized] ?? null;
@@ -181,34 +163,27 @@ export async function load({ url, locals, depends }) {
 		throw error(404, 'Mata pelajaran tidak ditemukan untuk murid ini.');
 	}
 
-	await assertAcademicAssessmentAccess(locals, murid.id, murid.kelasId, mapel.id);
-
-	// If the requested mapel is the agama or PKS parent, try to resolve the student's
-	// religion-specific variant in the same kelas and redirect to it so the
-	// form is locked to the correct variant.
-	const isAgamaParent = normalizeText(mapel.nama) === normalizeText(AGAMA_BASE_SUBJECT);
+	// Old links to the PAPB parent resolve to the student's variant before grading.
+	const isAgamaParent = isPapbParent(mapel.nama);
 	const isPksParent = normalizeText(mapel.nama) === normalizeText(PKS_BASE_SUBJECT);
-
+	if (!isAgamaParent) await assertAcademicAssessmentAccess(locals, murid.id, murid.kelasId, mapel.id);
 	if (isAgamaParent || isPksParent) {
-		const variantName = isAgamaParent
-			? resolveAgamaVariantName(murid.agama)
-			: resolvePksVariantName(murid.agama);
-		if (variantName) {
-			// fetch kelas mapels and try to find the variant
-			const kelasMapels = await db.query.tableMataPelajaran.findMany({
-				columns: { id: true, nama: true, kelasId: true },
-				where: eq(tableMataPelajaran.kelasId, murid.kelasId)
-			});
-			const variantRecord = kelasMapels.find(
-				(r) => normalizeText(r.nama) === normalizeText(variantName)
-			);
-			if (variantRecord) {
-				const params = new URLSearchParams();
-				params.set('murid_id', String(murid.id));
-				params.set('mapel_id', String(variantRecord.id));
-				throw redirect(303, `${url.pathname}?${params.toString()}`);
-			}
+		const pksVariant = isPksParent ? resolvePksVariantName(murid.agama) : null;
+		const kelasMapels = await db.query.tableMataPelajaran.findMany({
+			columns: { id: true, nama: true },
+			where: eq(tableMataPelajaran.kelasId, murid.kelasId)
+		});
+		const variant = kelasMapels.find((record) =>
+			isAgamaParent
+				? matchesPapbVariant(record.nama, murid.agama)
+				: pksVariant && normalizeText(record.nama) === normalizeText(pksVariant)
+		);
+		if (variant) {
+			if (isAgamaParent) await assertAcademicAssessmentAccess(locals, murid.id, murid.kelasId, variant.id);
+			const params = new URLSearchParams({ murid_id: String(murid.id), mapel_id: String(variant.id) });
+			throw redirect(303, url.pathname + '?' + params);
 		}
+		if (isAgamaParent) error(403, 'Lengkapi agama murid dan pilih varian PAPB di kelas ini.');
 	}
 
 	await ensureAsesmenSumatifSchema();

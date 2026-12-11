@@ -43,6 +43,8 @@ declare global {
 			nilaiRataRata: number | null;
 		};
 		interface PageData {
+			kelasSwitcher?: Pick<Kelas, 'id' | 'nama' | 'fase'>[];
+			asramaSwitcher?: Pick<import('./lib/dormitory').DormRoom, 'id' | 'nama' | 'asrama'>[];
 			daftarAsrama?: import('./lib/dormitory').DormRoom[];
 			asramaAktif?: import('./lib/dormitory').DormRoom | null;
 			assignmentSummary?: string | null;

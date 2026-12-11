@@ -1,7 +1,7 @@
 <script lang="ts">
 	import Icon from '$lib/components/icon.svelte';
 	import { showModal } from '$lib/components/global-modal.svelte';
-	import AturKriteriaModal from './AturKriteriaModal.svelte';
+	import RaporCriteriaButton from '$lib/components/cetak/RaporCriteriaButton.svelte';
 	import { toast } from '$lib/components/toast.svelte';
 	import { deletePiagamBg } from '$lib/components/piagam-bg.client';
 	import PiagamBgUploadBody from '$lib/components/PiagamBgUploadBody.svelte';
@@ -12,9 +12,7 @@
 		isPiagamSelected = false,
 		selectedTemplate = '1',
 		onBgRefresh,
-		onSetKriteria = () => {},
-		kritCukup = 85,
-		kritBaik = 95,
+		onCriteriaSaved,
 		isRaporSelected = false,
 		tpMode = 'compact',
 		onToggleFullTP = () => {},
@@ -33,9 +31,7 @@
 		isRaporSelected: boolean;
 		tpMode: 'compact' | 'full-desc';
 		onToggleFullTP: (value: 'compact' | 'full-desc') => void;
-		onSetKriteria: (cukup: number, baik: number) => void;
-		kritCukup: number;
-		kritBaik: number;
+		onCriteriaSaved?: () => void;
 		kelasId: string | number | null;
 		isBiodataSelected?: boolean;
 		isKeasramaanSelected?: boolean;
@@ -169,43 +165,7 @@
 				<Icon name="download" />
 				BA
 			</button>
-			<button
-				class="btn btn-sm btn-soft shadow-none"
-				type="button"
-				title="Atur Kriteria"
-				onclick={() => {
-					showModal({
-						title: 'Atur Kriteria Penilaian Intrakurikuler',
-						body: AturKriteriaModal,
-						dismissible: true,
-						onPositive: {
-							label: 'Simpan',
-							action: ({ close }: { close: () => void }) => {
-								// read inputs from dialog DOM
-								const cuk = document.getElementById('krit-cukup') as HTMLInputElement | null;
-								const baik = document.getElementById('krit-baik') as HTMLInputElement | null;
-								let cval = 85;
-								let bval = 95;
-								if (cuk) cval = Math.round(Number(cuk.value) || cval);
-								if (baik) bval = Math.round(Number(baik.value) || bval);
-								if (bval < cval) {
-									const tmp = bval;
-									bval = cval;
-									cval = tmp;
-								}
-								onSetKriteria(cval, bval);
-								close();
-							}
-						},
-						bodyProps: { cukupUpper: kritCukup, baikUpper: kritBaik },
-						// show cancel button too
-						onNegative: { label: 'Batal' }
-					});
-				}}
-			>
-				<Icon name="gear" />
-				Kriteria
-			</button>
+			<RaporCriteriaButton {kelasId} onSaved={onCriteriaSaved} />
 		{/if}
 
 		{#if isRaporSelected || isKeasramaanSelected}

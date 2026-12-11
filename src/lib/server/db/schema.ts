@@ -404,6 +404,14 @@ export const tableKelas = sqliteTable(
 	(table) => [unique().on(table.sekolahId, table.semesterId, table.nama)]
 );
 
+export const tableKelasRaporKriteria = sqliteTable('kelas_rapor_kriteria', {
+	kelasId: int()
+		.primaryKey()
+		.references(() => tableKelas.id, { onDelete: 'cascade' }),
+	kritCukup: int().notNull(),
+	kritBaik: int().notNull()
+});
+
 export const tableTasks = sqliteTable('tasks', {
 	id: int().primaryKey({ autoIncrement: true }),
 	sekolahId: int()
@@ -652,6 +660,7 @@ export const tableMuridLifecycle = sqliteTable(
 		lastMuridId: int().references(() => tableMurid.id, { onDelete: 'set null' }),
 		needsIdentityReview: int().notNull().default(0),
 		placementStatus: text({ enum: ['naik_kelas', 'pindah_kelas'] }),
+		waitingDormPlacement: int().notNull().default(0),
 		...audit
 	},
 	(table) => [

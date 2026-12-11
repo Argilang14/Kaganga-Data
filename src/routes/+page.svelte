@@ -270,7 +270,7 @@
 	});
 </script>
 
-<div class="dashboard-shell min-w-0 space-y-3">
+<div class="dashboard-shell mx-auto w-full min-w-0 max-w-[112rem] space-y-3">
 	<WelcomeBanner {sekolah} dateLabel={hariIni} scope={data.dailyDashboard?.scope} />
 	<BellStatus {bellActive} {hariIni} {nextEventMessage} class="alert alert-info alert-soft" />
 	<div class="dashboard-statistics" aria-label="Ringkasan sekolah dan kelas aktif">

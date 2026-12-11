@@ -159,13 +159,28 @@ try {
 		kelas_id: String(student.kelasId),
 		rapor_periode: 'ras'
 	});
-	const { getRaporPreviewPayload } = await vite.ssrLoadModule('/src/routes/cetak/rapor/preview-data.ts');
+	const { getRaporPreviewPayload } = await vite.ssrLoadModule(
+		'/src/routes/cetak/rapor/preview-data.ts'
+	);
 	const { raporData } = await getRaporPreviewPayload({
 		locals,
 		url: new URL(`http://localhost/cetak/rapor.json?${urls}`)
 	});
 	assert.deepEqual(raporData.ketidakhadiran, { hadir: 23, sakit: 3, izin: 0, tanpaKeterangan: 4 });
 	console.log('PASS: academic report reads the counts saved through Absensi Rapor.');
+	const hiddenUrl = new URL(`http://localhost/cetak/rapor.json?${urls}&hide_present_row=1`);
+	const { raporData: hiddenData } = await getRaporPreviewPayload({ locals, url: hiddenUrl });
+	const { renderSRRaporHTML } = await vite.ssrLoadModule('/src/lib/server/pdf/templates/sr.ts');
+	const shownHtml = renderSRRaporHTML(raporData);
+	const hiddenHtml = renderSRRaporHTML(hiddenData);
+	assert.match(shownHtml, /<td class="sr-col-att-type">Hadir<\/td>/);
+	assert.doesNotMatch(hiddenHtml, /<td class="sr-col-att-type">Hadir<\/td>/);
+	assert.doesNotMatch(shownHtml, /\bIjin\b/);
+	for (const label of ['Izin', 'Sakit', 'Alpa']) {
+		assert.ok(shownHtml.includes(`<td class="sr-col-att-type">${label}</td>`));
+		assert.ok(hiddenHtml.includes(`<td class="sr-col-att-type">${label}</td>`));
+	}
+	assert.deepEqual(hiddenData.ketidakhadiran, raporData.ketidakhadiran);
 	renderer = await vite.ssrLoadModule('/src/lib/server/pdf/pagedpdf.ts');
 	const tokenRoute = await vite.ssrLoadModule('/src/routes/api/pdf/token/+server.ts');
 	const pdfRoute = await vite.ssrLoadModule('/src/routes/cetak/pdf/[slug]/[token]/+server.ts');
@@ -192,7 +207,8 @@ try {
 					muridId: student.id,
 					kelasId: student.kelasId,
 					raporPeriode: 'ras',
-					parentSignature: 'wali'
+					parentSignature: 'wali',
+					hidePresentRow: kind === 'rapor'
 				})
 			})
 		});
@@ -208,6 +224,25 @@ try {
 		await writeFile(path.join(directory, `${kind}-menu.pdf`), menuBytes);
 		console.log(`PASS menu ${kind}: token and PDF 200, ${menuPdf.getPageCount()} pages.`);
 	}
+	const bulkRoute = await vite.ssrLoadModule('/src/routes/api/pdf/bulk/+server.ts');
+	const bulkResponse = await bulkRoute.POST({
+		locals,
+		request: new Request('http://localhost/api/pdf/bulk', {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify({
+				docType: 'rapor',
+				muridIds: [student.id],
+				kelasId: student.kelasId,
+				hidePresentRow: true
+			})
+		})
+	});
+	assert.equal(bulkResponse.status, 200);
+	const bulkBytes = new Uint8Array(await bulkResponse.arrayBuffer());
+	assert((await PDFDocument.load(bulkBytes)).getPageCount() > 0);
+	await writeFile(path.join(directory, 'rapor-bulk.pdf'), bulkBytes);
+	await writeFile(path.join(directory, 'rapor-sr-shown.pdf'), await renderer.renderPDF(shownHtml));
 	for (const [table, rows] of Object.entries(snapshots))
 		assert.deepEqual(
 			(await client.execute(`SELECT * FROM ${table} ORDER BY id`)).rows,
@@ -217,6 +252,151 @@ try {
 	assert.equal((await client.execute('PRAGMA foreign_key_check')).rows.length, 0);
 	console.log(
 		'PASS: absent tables initialize, attendance and overrides preserved, repeated calls keep data, grades/students/digital attendance unchanged.'
+	);
+
+	const {
+		tableTahunAjaran,
+		tableSemester,
+		tableKelas,
+		tablePegawai,
+		tableMataPelajaran,
+		tableTujuanPembelajaran,
+		tableAsesmenSumatif,
+		tableAsesmenSumatifTujuan
+	} = await vite.ssrLoadModule('/src/lib/server/db/schema.ts');
+	const [criteriaYear] = await db
+		.insert(tableTahunAjaran)
+		.values({
+			sekolahId: sekolah.id,
+			nama: 'QA Kriteria',
+			isAktif: true
+		})
+		.returning();
+	const [ganjil, genap] = await db
+		.insert(tableSemester)
+		.values([
+			{ tahunAjaranId: criteriaYear.id, nama: 'Semester Ganjil', tipe: 'ganjil', isAktif: true },
+			{ tahunAjaranId: criteriaYear.id, nama: 'Semester Genap', tipe: 'genap' }
+		])
+		.returning();
+	const [teacher] = await db
+		.insert(tablePegawai)
+		.values({
+			sekolahId: sekolah.id,
+			nama: 'Guru QA Kriteria',
+			nip: 'QA-KRITERIA'
+		})
+		.returning();
+	const common = { sekolahId: sekolah.id, tahunAjaranId: criteriaYear.id };
+	const [first, second, nextSemester] = await db
+		.insert(tableKelas)
+		.values([
+			{ ...common, nama: 'Kelas QA 1', semesterId: ganjil.id, waliKelasId: teacher.id },
+			{ ...common, nama: 'Kelas QA 2', semesterId: ganjil.id },
+			{ ...common, nama: 'Kelas QA 1', semesterId: genap.id }
+		])
+		.returning();
+	const settings = await vite.ssrLoadModule('/src/routes/api/sekolah/rapor-kriteria/+server.ts');
+	async function getCriteria(kelasId) {
+		return (
+			await settings.GET({ locals, url: new URL(`http://localhost?kelas_id=${kelasId}`) })
+		).json();
+	}
+	function saveCriteria(kelasId, body, actor = user) {
+		const url = new URL(`http://localhost?kelas_id=${kelasId}`);
+		return settings.PUT({
+			locals: { sekolah, user: actor },
+			url,
+			request: new Request(url, { method: 'PUT', body: JSON.stringify(body) })
+		});
+	}
+	const wali = {
+		type: 'user',
+		permissions: ['cetak_akademik'],
+		waliKelasIds: [first.id],
+		pegawaiId: teacher.id,
+		sekolahId: sekolah.id
+	};
+	const defaults = (await getCriteria(first.id)).defaults;
+	assert.equal((await saveCriteria(first.id, { cukup: 75, baik: 85 }, wali)).status, 200);
+	await assert.rejects(() => saveCriteria(second.id, { cukup: 72, baik: 82 }, wali), {
+		status: 403
+	});
+	assert.equal(
+		(await saveCriteria(second.id, { cukup: 72, baik: 82 }, { type: 'waka_kurikulum' })).status,
+		200
+	);
+	assert.equal(
+		(await saveCriteria(nextSemester.id, { cukup: 74, baik: 84 }, { type: 'kepala_sekolah' }))
+			.status,
+		200
+	);
+	await assert.rejects(() => saveCriteria(first.id, { reset: true }, { type: 'operator' }), {
+		status: 403
+	});
+	assert.deepEqual((await getCriteria(first.id)).criteria, { kritCukup: 75, kritBaik: 85 });
+	assert.deepEqual((await getCriteria(second.id)).criteria, { kritCukup: 72, kritBaik: 82 });
+	assert.deepEqual((await getCriteria(nextSemester.id)).criteria, { kritCukup: 74, kritBaik: 84 });
+	await saveCriteria(first.id, { reset: true }, wali);
+	assert.deepEqual((await getCriteria(first.id)).criteria, defaults);
+
+	await db
+		.update(tableMataPelajaran)
+		.set({ kkm: 70 })
+		.where(eq(tableMataPelajaran.kelasId, student.kelasId));
+	const [subject] = await db
+		.insert(tableMataPelajaran)
+		.values({
+			kelasId: student.kelasId,
+			nama: 'Uji Kriteria Rapor',
+			jenis: 'wajib',
+			kkm: 70
+		})
+		.returning();
+	const [objective] = await db
+		.insert(tableTujuanPembelajaran)
+		.values({
+			mataPelajaranId: subject.id,
+			deskripsi: 'menjelaskan materi QA',
+			lingkupMateri: 'QA'
+		})
+		.returning();
+	await db.insert(tableAsesmenSumatif).values({
+		muridId: student.id,
+		mataPelajaranId: subject.id,
+		nilaiAkhir: 88,
+		nilaiAkhirRts: 88
+	});
+	await db.insert(tableAsesmenSumatifTujuan).values({
+		muridId: student.id,
+		mataPelajaranId: subject.id,
+		tujuanPembelajaranId: objective.id,
+		nilai: 88
+	});
+	await assert.rejects(() => saveCriteria(student.kelasId, { cukup: 69, baik: 80 }), {
+		status: 400
+	});
+	await assert.rejects(() => saveCriteria(student.kelasId, { cukup: 80, baik: 80 }), {
+		status: 400
+	});
+	for (const [baik, predikat] of [
+		[85, 'sangat baik'],
+		[95, 'baik']
+	]) {
+		await saveCriteria(student.kelasId, { cukup: 75, baik });
+		for (const periode of ['rts', 'ras']) {
+			const url = new URL(`http://localhost/cetak/rapor.json?${urls}&full_tp=desc&krit_baik=100`);
+			url.searchParams.set('rapor_periode', periode);
+			const { raporData } = await getRaporPreviewPayload({ locals, url });
+			const subjectRow = raporData.nilaiIntrakurikuler.find(
+				(row) => row.mataPelajaran === subject.nama
+			);
+			assert.equal(subjectRow.nilaiAkhir, '88');
+			assert.match(subjectRow.deskripsi, new RegExp(`penguasaan yang ${predikat} dalam`));
+		}
+	}
+	console.log(
+		'PASS: class and semester isolation, school reset, role and KKM validation, and RTS/RAS descriptions.'
 	);
 	console.log('QA artifacts:', directory);
 } finally {

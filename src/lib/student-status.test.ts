@@ -17,6 +17,8 @@ test('alasan dan tanggal pasif divalidasi; aturan semester berbeda untuk naik da
 		assert.throws(() => passiveInput(form, '2026-11-02'));
 	}
 	form.set('tanggal', '2026-11-02');
+	form.set('reason', 'pindah_asrama');
+	assert.equal(passiveInput(form, '2026-11-02').reason, 'pindah_asrama');
 	form.set('reason', 'aktif');
 	assert.throws(() => passiveInput(form, '2026-11-02'));
 	form.set('reason', 'keluar');
@@ -47,6 +49,11 @@ test('migrasi penempatan berulang mempertahankan data lama dan relasi', async ()
 			(await client.execute('SELECT placement_status FROM murid_lifecycle')).rows[0]
 				.placement_status,
 			null
+		);
+		assert.equal(
+			(await client.execute('SELECT waiting_dorm_placement FROM murid_lifecycle')).rows[0]
+				.waiting_dorm_placement,
+			0
 		);
 		await assert.rejects(client.execute("UPDATE murid_lifecycle SET placement_status='keluar'"));
 		assert.equal((await client.execute('PRAGMA foreign_key_check')).rows.length, 0);

@@ -546,7 +546,7 @@ try {
 	assert.equal(classRows.find((s) => s.id === classOnly).waliAsuhDisplay, null);
 	assert(classRows.every((s) => s.kelasId === classA));
 	assert(residents.students.every((s) => s.canPassivate));
-	assert((await dormRegistry(guardian)).students.every((s) => !s.canPassivate));
+	assert((await dormRegistry(guardian)).students.every((s) => s.canPassivate));
 	await client.execute({
 		sql: 'UPDATE murid SET wali_asuh_nama=? WHERE id=?',
 		args: ['   ', dormOnly]
@@ -559,7 +559,7 @@ try {
 	const combined = { ...guardian, roles: ['user', 'wali_asrama'], waliKelasIds: [classA] };
 	const combinedResidents = (await dormRegistry(combined)).students;
 	assert.equal(combinedResidents.find((s) => s.id === waiting).canPassivate, true);
-	assert.equal(combinedResidents.find((s) => s.id === dormOnly).canPassivate, false);
+	assert.equal(combinedResidents.find((s) => s.id === dormOnly).canPassivate, true);
 	await client.execute({
 		sql: 'UPDATE kelas SET wali_kelas_id=? WHERE id=?',
 		args: [teacher, classA]
@@ -895,25 +895,51 @@ try {
 		(await makePassive(waiting, 'pindah_kelas', { ...homeroom, pegawaiId: teacherOther })).status,
 		403
 	);
-	// Backdating before open dorm start rejects entire selection.
+	const currentDorm = async () =>
+		(await client.execute({
+			sql: 'SELECT id,kamar_id,sebelumnya_id FROM asrama_penempatan WHERE murid_id=? AND selesai IS NULL',
+			args: [waiting]
+		})).rows[0];
+	const oldDorm = await currentDorm();
+	assert.equal(oldDorm.kamar_id, roomA);
 	assert.equal(
-		(await makePassive([classOnly, waiting], 'pindah_kelas', admin, '2020-01-01')).status,
+		(await makePassive(waiting, 'pindah_asrama', admin, '2020-01-01')).status,
 		409
 	);
+	assert.equal((await makePassive([waiting, classOnly], 'pindah_asrama')).status, 409);
+	assert.equal((await currentDorm()).id, oldDorm.id);
+	assert.equal((await makePassive(waiting, 'pindah_asrama', homeroom)).status, 403);
+	assert.equal(
+		(await makePassive(waiting, 'pindah_asrama', { ...guardian, pegawaiId: wardenOther })).status,
+		403
+	);
+	assert.equal((await makePassive(waiting, 'pindah_kelas', guardian)).status, 403);
+	assert.match((await makePassive(waiting, 'pindah_asrama', guardian)).message, /menunggu pindah asrama/);
 	assert.equal(await assignedClass(classOnly), classA);
 	assert.equal(await assignedClass(waiting), classA);
+	assert.equal(await currentDorm(), undefined);
+	assert.equal((await lifecycleFor(waiting)).waiting_dorm_placement, 1);
+	assert.equal((await lifecycleFor(waiting)).placement_status, null);
+	assert((await loadClassPage()).daftarMurid.some((s) => s.id === waiting));
+	assert(!(await dormRegistry(guardian)).students.some((s) => s.id === waiting));
+	const pendingDorm = (await registry.loadStudentRegistry(event('/murid/pasif?status=pindah_asrama')))
+		.registry.students.find((item) => item.id === waiting);
+	assert(pendingDorm);
+	assert.equal(pendingDorm.kelas_id, classA);
+	assert.equal(pendingDorm.dormHistory[0].selesai, today);
+	assert.match(pendingDorm.dormHistory[0].selesai_alasan, /Menunggu pindah asrama/);
+	assert((await registry.loadStudentRegistry(event(`/murid/asrama?kamar_id=${roomB}`))).registry.candidates.some((s) => s.id === waiting));
+	assert.equal((await registry.studentRegistryActions.assign(
+		event('/murid/asrama', { ...guardian, pegawaiId: wardenOther }, { muridId: waiting, kamarId: roomB })
+	)).success, true);
+	assert.equal(await assignedClass(waiting), classA);
+	assert.equal((await currentDorm()).sebelumnya_id, oldDorm.id);
+	assert.equal((await lifecycleFor(waiting)).waiting_dorm_placement, 0);
 	assert((await makePassive(waiting, 'pindah_kelas', homeroom)).message);
 	assert.equal(await assignedClass(waiting), null);
 	assert.equal((await lifecycleFor(waiting)).placement_status, 'pindah_kelas');
-	assert.equal(
-		(
-			await client.execute({
-				sql: 'SELECT COUNT(*) AS n FROM asrama_penempatan WHERE murid_id=? AND selesai IS NULL',
-				args: [waiting]
-			})
-		).rows[0].n,
-		0
-	);
+	assert.equal((await currentDorm()).kamar_id, roomB);
+	assert((await registry.loadStudentRegistry(event(`/murid/asrama?kamar_id=${roomB}`))).registry.students.some((s) => s.id === waiting && s.kelas_id === null));
 	let moving = (
 		await registry.loadStudentRegistry(event('/murid/pasif?status=pindah_kelas'))
 	).registry.students.find((row) => row.id === waiting);
@@ -921,7 +947,9 @@ try {
 	assert.equal(moving.classHistory.length, 1);
 	assert.equal(moving.classHistory[0].kelas_snapshot, 'X A');
 	assert.equal(moving.classHistory[0].alasan, 'pindah_kelas');
-	assert.equal(moving.dormHistory[0].selesai, today);
+	assert.equal(moving.dormHistory[0].selesai, null);
+	assert.equal(moving.dormHistory[1].selesai, today);
+	console.log('PASS: pindah kelas dan pindah asrama berdiri sendiri, cakupan wali diperiksa, dan riwayat asrama terhubung.');
 	const reportArchive = await vite.ssrLoadModule('/src/lib/server/report-archive.ts');
 	const historyId = Number(
 		(

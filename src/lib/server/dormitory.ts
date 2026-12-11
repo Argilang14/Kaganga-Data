@@ -232,7 +232,11 @@ async function placementPlan(
 	const students = await rows(
 		source,
 		`SELECT m.id,m.nama,m.jenis_kelamin,m.tanggal_lahir,c.nama AS kelas,mi.identity_uid,m.wali_asrama_nama AS wali_lama,
-	 p.id AS lama_id,p.kamar_id AS lama_kamar,p.mulai AS lama_mulai,k.nama AS kamar_lama,g.nama AS asrama_lama
+	 p.id AS lama_id,p.kamar_id AS lama_kamar,p.mulai AS lama_mulai,k.nama AS kamar_lama,g.nama AS asrama_lama,
+	 (SELECT old.id FROM asrama_penempatan old JOIN murid_lifecycle ml
+	  ON ml.sekolah_id=old.sekolah_id AND ml.identity_key='uid:'||old.identity_uid
+	  WHERE old.sekolah_id=m.sekolah_id AND old.identity_uid=mi.identity_uid AND old.selesai IS NOT NULL
+	  AND ml.waiting_dorm_placement=1 ORDER BY old.selesai DESC,old.id DESC LIMIT 1) AS penempatan_sebelumnya
 	 FROM murid m LEFT JOIN kelas c ON c.id=m.kelas_id JOIN murid_identity_link mi ON mi.murid_id=m.id AND mi.sekolah_id=m.sekolah_id
 	 LEFT JOIN asrama_penempatan p ON p.sekolah_id=mi.sekolah_id AND p.identity_uid=mi.identity_uid AND p.selesai IS NULL
 	 LEFT JOIN asrama_kamar k ON k.id=p.kamar_id LEFT JOIN asrama g ON g.id=k.asrama_id
@@ -399,7 +403,7 @@ export async function mutateDormitory(locals: App.Locals, operation: string, for
 						plan.input.room,
 						student.identity_uid,
 						student.id,
-						student.lama_id,
+						student.lama_id ?? student.penempatan_sebelumnya,
 						plan.input.date,
 						plan.input.reason,
 						student.nama,
@@ -408,6 +412,10 @@ export async function mutateDormitory(locals: App.Locals, operation: string, for
 					]
 				});
 				entity = Number(result.lastInsertRowid);
+				await tx.execute({
+					sql: "UPDATE murid_lifecycle SET waiting_dorm_placement=0,updated_at=? WHERE sekolah_id=? AND identity_key='uid:'||? AND waiting_dorm_placement=1",
+					args: [new Date().toISOString(), ctx.school, student.identity_uid]
+				});
 				await audit(tx, ctx, operation, entity);
 			}
 		} else if (operation === 'close') {

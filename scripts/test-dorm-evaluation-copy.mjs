@@ -805,7 +805,41 @@ try {
 		`http://localhost/cetak/keasramaan.pdf?murid_id=${students[0]}&penempatan_id=${placements[0]}&semester_id=${period.id}`
 	);
 	globalThis.__dormQaEvent = { locals, route: { id: '/cetak-raport' } };
+	const currentCaregiver = await first(
+		'SELECT p.id,p.nama FROM murid m JOIN pegawai p ON p.id=m.wali_asuh_pegawai_id WHERE m.id=?',
+		[students[0]]
+	);
+	const updatedNip = '190000000000000001';
+	await client.execute({
+		sql: 'UPDATE asrama_evaluasi_nilai SET wali_asuh_nip_snapshot=NULL WHERE penempatan_id=?',
+		args: [placements[0]]
+	});
+	await client.execute({ sql: 'UPDATE murid SET wali_asuh_nip=NULL WHERE id=?', args: [students[0]] });
+	await client.execute({
+		sql: 'UPDATE pegawai SET nip=? WHERE id=?',
+		args: [updatedNip, currentCaregiver.id]
+	});
 	const payload = await preview.getKeasramaanPreviewPayload({ locals, url: pdfUrl });
+	assert.deepEqual(payload.keasramaanData.waliAsuh, { nama: currentCaregiver.nama, nip: updatedNip });
+	assert.equal(
+		(await first('SELECT wali_asuh_nip_snapshot FROM asrama_evaluasi_nilai WHERE penempatan_id=?', [placements[0]])).wali_asuh_nip_snapshot,
+		null
+	);
+	const legacyUrl = new URL(`http://localhost/cetak/keasramaan.pdf?murid_id=${students[2]}&kelas_id=${original.kelas_id}&sumber=kelas`);
+	const legacyReport = await preview.getKeasramaanPreviewPayload({ locals, url: legacyUrl });
+	assert.deepEqual(legacyReport.keasramaanData.waliAsuh, { nama: currentCaregiver.nama, nip: updatedNip });
+
+	const recordedNip = '190000000000000002';
+	await client.execute({
+		sql: 'UPDATE asrama_evaluasi_nilai SET wali_asuh_nip_snapshot=? WHERE penempatan_id=?',
+		args: [recordedNip, placements[0]]
+	});
+	const historyUrl = new URL(pdfUrl);
+	historyUrl.searchParams.set('riwayat', '1');
+	const historicReport = await preview.getKeasramaanPreviewPayload({ locals, url: historyUrl });
+	assert.equal(historicReport.keasramaanData.waliAsuh.nip, recordedNip);
+	assert.equal((await preview.getKeasramaanPreviewPayload({ locals, url: pdfUrl })).keasramaanData.waliAsuh.nip, updatedNip);
+	pass('active dorm and legacy class reports use the linked caregiver profile; historical report preserves the stored NIP');
 	assert.equal(payload.keasramaanData.rombel.label, 'Asrama');
 	assert.equal(payload.keasramaanData.keasramaanRows.filter((r) => !r.kategoriHeader).length, 2);
 	const printPage = await vite.ssrLoadModule('/src/routes/cetak-raport/+page.server.ts');
@@ -854,7 +888,9 @@ try {
 	assert.equal(stored.penempatanId, placements[0]);
 	assert.equal(stored.semesterId, period.id);
 	tokenParams.token = tokenStore.storePdfParams(stored);
-	assert.equal((await tokenPdf.GET({ locals, params: tokenParams })).status, 200);
+	const menuPdf = await tokenPdf.GET({ locals, params: tokenParams });
+	assert.equal(menuPdf.status, 200);
+	await writeFile(path.join(folder, 'asrama-menu.pdf'), new Uint8Array(await menuPdf.arrayBuffer()));
 	const bulkRoute = await vite.ssrLoadModule('/src/routes/api/pdf/bulk/+server.ts');
 	const bulkRequest = (penempatanIds) => ({
 		locals,

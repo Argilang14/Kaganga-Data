@@ -4,10 +4,11 @@ import { createConsistentDatabaseBackup } from './database-safety.ts';
 export async function migrateStudentPlacement(client: Client, databasePath?: string) {
 	const columns = await client.execute('PRAGMA table_info(murid_lifecycle)');
 	const missing = !columns.rows.some((column) => column.name === 'placement_status');
+	const missingDormWait = !columns.rows.some((column) => column.name === 'waiting_dorm_placement');
 	const table = await client.execute(
 		"SELECT 1 FROM sqlite_master WHERE type='table' AND name='murid_perpindahan_kelas'"
 	);
-	if (!missing && table.rows.length) return;
+	if (!missing && !missingDormWait && table.rows.length) return;
 	if (databasePath)
 		await createConsistentDatabaseBackup({ client, databasePath, label: 'murid-pasif-penempatan' });
 	const tx = await client.transaction('write');
@@ -15,6 +16,10 @@ export async function migrateStudentPlacement(client: Client, databasePath?: str
 		if (missing)
 			await tx.execute(
 				"ALTER TABLE murid_lifecycle ADD COLUMN placement_status TEXT CHECK(placement_status IN ('naik_kelas','pindah_kelas'))"
+			);
+		if (missingDormWait)
+			await tx.execute(
+				'ALTER TABLE murid_lifecycle ADD COLUMN waiting_dorm_placement INTEGER NOT NULL DEFAULT 0'
 			);
 		// ponytail: record new releases only; backfill requires verified historical events.
 		await tx.execute(`CREATE TABLE IF NOT EXISTS murid_perpindahan_kelas (

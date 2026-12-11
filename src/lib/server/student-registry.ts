@@ -9,7 +9,7 @@ import { canManageKelas } from './kelas-manage';
 import { isHomeroomTeacher } from '$lib/homeroom-access';
 import { getLegacyWaliKelasIds } from './legacy-wali-kelas';
 import { dormRooms, dormView } from './dormitory-access';
-import { dormId, dormStudentIds, dormToday, DormValidationError } from '$lib/dormitory';
+import { canDorm, dormId, dormStudentIds, dormToday, DormValidationError } from '$lib/dormitory';
 import { mutateDormitory, previewPlacement } from './dormitory';
 import { syncMuridGovernance } from './murid-lifecycle';
 import { assertMuridNotArchived, linkMuridIdentity } from './murid-identity-service';
@@ -29,6 +29,7 @@ export type RegistryStudent = {
 	jenis_kelamin: 'L' | 'P' | null;
 	status: string;
 	placement_status: string | null;
+	waiting_dorm_placement: number;
 	tanggal_status: string | null;
 	alasan: string | null;
 	review: number;
@@ -58,11 +59,11 @@ export type RegistryStudent = {
 };
 
 const passiveStudentCondition =
-	"(status<>'aktif' OR placement_status IS NOT NULL OR kelas_id IS NULL)";
+	"(status<>'aktif' OR placement_status IS NOT NULL OR waiting_dorm_placement=1 OR kelas_id IS NULL)";
 
 function studentRegistrySource(semester: number, periodIndependent: boolean) {
 	return `WITH ranked AS (
-	 SELECT m.*,l.id AS lifecycle_id,mi.identity_uid AS uid,COALESCE(l.status,'aktif') AS status,COALESCE(l.needs_identity_review,0) AS review,l.placement_status,l.tanggal_status,l.alasan,
+	 SELECT m.*,l.id AS lifecycle_id,mi.identity_uid AS uid,COALESCE(l.status,'aktif') AS status,COALESCE(l.needs_identity_review,0) AS review,l.placement_status,COALESCE(l.waiting_dorm_placement,0) AS waiting_dorm_placement,l.tanggal_status,l.alasan,
 	 ${periodIndependent ? 'c.nama' : `CASE WHEN m.semester_id=${semester} THEN c.nama ELSE NULL END`} AS kelas,p.kamar_id,g.semester_id AS kamar_semester_id,g.nama || ' / ' || k.nama AS asrama,
 	 COALESCE(NULLIF(TRIM(w.nama),''),NULLIF(TRIM(m.wali_asuh_nama),'')) AS wali_asuh,
 	 ROW_NUMBER() OVER(PARTITION BY COALESCE(mi.identity_uid,'row:'||m.id) ORDER BY (m.id=l.last_murid_id) DESC,${periodIndependent ? '' : `(m.semester_id=${semester}) DESC,`}s.created_at DESC,m.id DESC) AS position
@@ -133,7 +134,8 @@ export async function loadStudentRegistry(event: ServerLoadEvent, requestedView?
 	const statusConditions: Record<string, string> = {
 		naik_kelas: "placement_status='naik_kelas'",
 		pindah_kelas: "placement_status='pindah_kelas'",
-		aktif: "status='aktif' AND placement_status IS NULL",
+		pindah_asrama: "status='aktif' AND waiting_dorm_placement=1",
+		aktif: "status='aktif' AND placement_status IS NULL AND waiting_dorm_placement=0",
 		pindah: "status='pindah'",
 		keluar: "status='keluar'",
 		alumni: "status='alumni'"
@@ -158,11 +160,11 @@ export async function loadStudentRegistry(event: ServerLoadEvent, requestedView?
 	});
 	const students = result.rows as unknown as RegistryStudent[];
 	for (const student of students) {
-		student.canPassivate =
-			canManageStudentList(event.locals.user, view) &&
-			canManageMurid(event.locals.user) &&
-			(!assignedClasses ||
-				(student.kelas_id !== null && assignedClasses.includes(student.kelas_id)));
+		student.canPassivate = canManageStudentList(event.locals.user, view) &&
+			(view === 'asrama'
+				? canDorm(event.locals.user, 'penempatan')
+				: canManageMurid(event.locals.user) &&
+					(!assignedClasses || (student.kelas_id !== null && assignedClasses.includes(student.kelas_id))));
 		student.classHistory = student.uid
 			? ((
 					await db.$client.execute({

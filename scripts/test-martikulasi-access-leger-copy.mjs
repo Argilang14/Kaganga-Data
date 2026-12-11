@@ -334,14 +334,84 @@ try {
 	}, islamOther));
 	assert.ok(editedTp.message);
 	assert.equal((await one('SELECT deskripsi FROM tujuan_pembelajaran WHERE id=?', [storedTp.id])).deskripsi, 'QA TP diperbarui');
+	const mathAssignment = await insert('auth_user_mata_pelajaran', {
+		auth_user_id: religionTeacher.id, mata_pelajaran_id: mathOther
+	});
+	assert.deepEqual([...(await assignments.getAksesMapelUser(religionTeacher, otherClass)).ids], [mathOther]);
+	await client.execute({ sql: 'DELETE FROM auth_user_mata_pelajaran WHERE id=?', args: [mathAssignment] });
 	const parentAgama = await classSubject(otherClass, 'Pendidikan Agama dan Budi Pekerti');
 	await insert('auth_user_mata_pelajaran', {
 		auth_user_id: religionTeacher.id, mata_pelajaran_id: parentAgama
 	});
-	assert.deepEqual(new Set((await assignments.getAksesMapelUser(religionTeacher, otherClass)).ids),
-		new Set([parentAgama, islamOther, catholicOther]));
+	assert.deepEqual([...(await assignments.getAksesMapelUser(religionTeacher, otherClass)).ids], []);
 	assert.deepEqual([...(await assignments.getAksesMapelUser(religionTeacher, ownClass)).ids], [islamOwn]);
-	pass('Guru PABP dapat mengubah TP pada kelas yang ditugaskan di semester aktif');
+	await assert.rejects(() => academic.assertAcademicSubjectAccess(userLocals(religionTeacher), catholicOther), forbidden);
+	pass('Guru PAPB dapat mengubah TP sesuai penugasan, dan PAPB Umum tidak membuka varian agama');
+
+	const catholicName = 'Pendidikan Agama Katolik dan Budi Pekerti';
+	const catholicOwn = await classSubject(ownClass, catholicName);
+	await insert('auth_user_mata_pelajaran', {
+		auth_user_id: religionTeacher.id, mata_pelajaran_id: catholicOwn
+	});
+	const [catholic, christian, muslim, unknown] = pupils;
+	for (const [id, agama] of [[catholic, 'Katholik'], [christian, 'Protestan'], [muslim, 'Islam'], [unknown, '']]) {
+		await client.execute({ sql: 'UPDATE murid SET agama=? WHERE id=?', args: [agama, id] });
+	}
+	const catholicTP = await insert('tujuan_pembelajaran', {
+		mata_pelajaran_id: catholicOwn, lingkup_materi: 'QA Agama', deskripsi: 'QA PAPB Katolik', bobot: 100
+	});
+	for (const kind of ['formatif', 'sumatif']) {
+		const list = await vite.ssrLoadModule('/src/routes/(input-nilai)/asesmen-' + kind + '/+page.server.ts');
+		const listEvent = event(religionTeacher, ownClass, {}, 'GET');
+		listEvent.parent = async () => ({ kelasAktif: { id: ownClass }, user: religionTeacher });
+		listEvent.url.searchParams.set('mapel_id', String(catholicOwn));
+		const data = await list.load(listEvent);
+		assert.deepEqual(new Set(data.mapelList.map((mapel) => mapel.value)), new Set([String(islamOwn), String(catholicOwn)]));
+		assert.ok(data.daftarMurid.some((row) => row.id === catholic && row.canNilai));
+		assert.ok(!data.daftarMurid.some((row) => [christian, muslim, unknown].includes(row.id)));
+
+		const form = await vite.ssrLoadModule('/src/routes/(input-nilai)/asesmen-' + kind + '/formulir-asesmen/+page.server.ts');
+		const formEvent = (id, user = religionTeacher) => ({
+			locals: userLocals(user),
+			url: new URL('http://localhost/formulir-asesmen?murid_id=' + id + '&mapel_id=' + catholicOwn),
+			depends: () => {}
+		});
+		assert.equal((await form.load(formEvent(catholic))).mapel.id, catholicOwn);
+		await assert.rejects(() => form.load(formEvent(christian)), forbidden);
+		await assert.rejects(() => form.load(formEvent(unknown, mixed)), forbidden);
+		assert.equal((await form.load(formEvent(catholic, mixed))).mapel.id, catholicOwn);
+		const fields = {
+			muridId: catholic, mapelId: catholicOwn, 'entries.0.tujuanPembelajaranId': catholicTP,
+			'entries.0.status': 'ya', 'entries.0.nilai': '84'
+		};
+		assert.ok((await form.actions.save(post(religionTeacher, fields))).message);
+		await assert.rejects(() => form.actions.save(post(religionTeacher, { ...fields, muridId: christian })), forbidden);
+	}
+
+	const papbImport = await vite.ssrLoadModule('/src/routes/api/asesmen-sumatif/import/+server.ts');
+	const PapbExcel = (await import('exceljs')).default;
+	const papbWorkbook = new PapbExcel.Workbook();
+	const sheet = papbWorkbook.addWorksheet('Nilai');
+	sheet.getRow(3).values = ['Nama', 'QA Agama', 'Sumatif Tengah Semester', 'Sumatif Akhir Semester'];
+	for (const [index, id] of [catholic, christian].entries()) {
+		const { nama } = await one('SELECT nama FROM murid WHERE id=?', [id]);
+		sheet.getRow(5 + index).values = [nama, 86, 80, 90];
+	}
+	const excelForm = new FormData();
+	excelForm.set('kelas_id', String(ownClass));
+	excelForm.set('mapel_id', String(catholicOwn));
+	excelForm.set('file', new File([await papbWorkbook.xlsx.writeBuffer()], 'nilai-papb.xlsx'));
+	const response = await papbImport.POST({
+		locals: userLocals(religionTeacher),
+		request: new Request('http://localhost/api/asesmen-sumatif/import', { method: 'POST', body: excelForm })
+	});
+	assert.equal(response.status, 200);
+	const { details } = await response.json();
+	assert.equal(details.imported, 1);
+	assert.equal(details.skipped, 1);
+	assert.match(details.errors[0], /Varian PAPB tidak sesuai/);
+	assert.equal(await one('SELECT id FROM asesmen_sumatif WHERE murid_id=? AND mata_pelajaran_id=?', [christian, catholicOwn]), undefined);
+	pass('Daftar, buka/simpan Formatif dan Sumatif, serta impor PAPB mengikuti agama murid');
 
 	const { canAccessMenu } = await vite.ssrLoadModule('/src/lib/role-menu-access.ts');
 	const unassignedClass = await insert('kelas', {

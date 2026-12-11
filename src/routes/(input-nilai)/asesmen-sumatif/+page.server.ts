@@ -1,5 +1,6 @@
 import { canManageClassAcademics } from '$lib/server/academic-assessment-access';
 import { getAksesMapelUser } from '$lib/server/mapel-access';
+import { isPapbParent, isPapbSubject, matchesPapbVariant, papbAgamaValues } from '$lib/papb';
 import { canAccessExportClass } from '$lib/server/class-export-access';
 import { error } from '@sveltejs/kit';
 import db from '$lib/server/db';
@@ -16,21 +17,6 @@ const AGAMA_BASE_SUBJECT = 'Pendidikan Agama dan Budi Pekerti';
 const PKS_BASE_SUBJECT = 'Pendalaman Kitab Suci';
 const AGAMA_MAPEL_VALUE = 'agama';
 const PKS_MAPEL_VALUE = 'pks';
-
-const AGAMA_VARIANT_MAP: Record<string, string> = {
-	islam: 'Pendidikan Agama Islam dan Budi Pekerti',
-	kristen: 'Pendidikan Agama Kristen dan Budi Pekerti',
-	protestan: 'Pendidikan Agama Kristen dan Budi Pekerti',
-	katolik: 'Pendidikan Agama Katolik dan Budi Pekerti',
-	katholik: 'Pendidikan Agama Katolik dan Budi Pekerti',
-	hindu: 'Pendidikan Agama Hindu dan Budi Pekerti',
-	budha: 'Pendidikan Agama Buddha dan Budi Pekerti',
-	buddha: 'Pendidikan Agama Buddha dan Budi Pekerti',
-	buddhist: 'Pendidikan Agama Buddha dan Budi Pekerti',
-	khonghucu: 'Pendidikan Agama Khonghucu dan Budi Pekerti',
-	'khong hu cu': 'Pendidikan Agama Khonghucu dan Budi Pekerti',
-	konghucu: 'Pendidikan Agama Khonghucu dan Budi Pekerti'
-};
 
 const PKS_VARIANT_MAP: Record<string, string> = {
 	islam: 'Pendalaman Kitab Suci Islam',
@@ -51,17 +37,8 @@ function normalizeText(value: string | null | undefined) {
 	return value?.trim().toLowerCase() ?? '';
 }
 
-function isAgamaSubject(name: string) {
-	return normalizeText(name).startsWith('pendidikan agama');
-}
-
 function isPksSubject(name: string) {
 	return normalizeText(name).startsWith('pendalaman kitab suci');
-}
-
-function resolveAgamaVariantName(agama: string | null | undefined) {
-	const normalized = normalizeText(agama);
-	return AGAMA_VARIANT_MAP[normalized] ?? null;
 }
 
 function resolvePksVariantName(agama: string | null | undefined) {
@@ -196,11 +173,6 @@ export async function load({ parent, url, depends, locals }) {
 	const access = canManage ? null : await getAksesMapelUser(user, kelasAktif.id);
 	if (access) mapelRecords = mapelRecords.filter((mapel) => access.ids.has(mapel.id));
 
-	const allowedAgamaForUser = access
-		? Object.entries(AGAMA_VARIANT_MAP).find(([, name]) =>
-				mapelRecords.some((record) => normalizeText(record.nama) === normalizeText(name))
-			)?.[0] ?? null
-		: null;
 	const mapelByName = new Map(mapelRecords.map((record) => [normalizeText(record.nama), record]));
 
 	let agamaBaseMapel: (typeof mapelRecords)[number] | null = null;
@@ -210,8 +182,8 @@ export async function load({ parent, url, depends, locals }) {
 	const regularOptions: MapelOption[] = [];
 
 	for (const record of mapelRecords) {
-		if (isAgamaSubject(record.nama)) {
-			if (normalizeText(record.nama) === normalizeText(AGAMA_BASE_SUBJECT)) {
+		if (isPapbSubject(record.nama)) {
+			if (isPapbParent(record.nama)) {
 				agamaBaseMapel = record;
 			} else {
 				agamaVariantRecords.push(record);
@@ -230,7 +202,9 @@ export async function load({ parent, url, depends, locals }) {
 	regularOptions.sort((a, b) => a.nama.localeCompare(b.nama, 'id'));
 
 	const mapelOptions: MapelOption[] = [...regularOptions];
-	if (agamaBaseMapel || agamaVariantRecords.length) {
+	if (access) {
+		mapelOptions.unshift(...agamaVariantRecords.map(({ id, nama }) => ({ value: String(id), nama })));
+	} else if (agamaBaseMapel || agamaVariantRecords.length) {
 		const exists = mapelOptions.some(
 			(option) => normalizeText(option.nama) === normalizeText(AGAMA_BASE_SUBJECT)
 		);
@@ -249,7 +223,7 @@ export async function load({ parent, url, depends, locals }) {
 
 	const requestedValue = url.searchParams.get('mapel_id');
 	const requestedMapel = mapelRecords.find((row) => String(row.id) === requestedValue);
-	const requestedOption = requestedMapel && isAgamaSubject(requestedMapel.nama)
+	const requestedOption = !access && requestedMapel && isPapbSubject(requestedMapel.nama)
 		? AGAMA_MAPEL_VALUE
 		: requestedMapel && isPksSubject(requestedMapel.nama) ? PKS_MAPEL_VALUE : requestedValue;
 	const selectedMapelValue = mapelOptions.find((option) => option.value === requestedOption)?.value
@@ -274,9 +248,21 @@ export async function load({ parent, url, depends, locals }) {
 				? { id: selectedMapelRecord.id, nama: selectedMapelRecord.nama }
 				: null;
 
+	const papbMapels = isAgamaSelected
+		? agamaVariantRecords
+		: selectedMapelRecord && isPapbSubject(selectedMapelRecord.nama)
+			? [selectedMapelRecord]
+			: null;
+
 	const muridFilter = and(
 		activeMuridFilter(),
 		eq(tableMurid.kelasId, kelasAktif.id),
+		papbMapels
+			? inArray(
+					sql<string>`lower(trim(${tableMurid.agama}))`,
+					papbMapels.flatMap(({ nama }) => papbAgamaValues(nama))
+				)
+			: undefined,
 		search ? sql`${tableMurid.nama} LIKE ${'%' + search + '%'} COLLATE NOCASE` : undefined
 	);
 
@@ -389,15 +375,8 @@ export async function load({ parent, url, depends, locals }) {
 	}
 
 	const pickMapelIdForMurid = (muridAgama: string | null | undefined): number | null => {
-		if (isAgamaSelected) {
-			const variantName = resolveAgamaVariantName(muridAgama);
-			if (variantName) {
-				const variantRecord = mapelByName.get(normalizeText(variantName));
-				if (variantRecord) {
-					return variantRecord.id;
-				}
-			}
-			return agamaBaseMapel?.id ?? null;
+		if (papbMapels) {
+			return papbMapels.find((record) => matchesPapbVariant(record.nama, muridAgama))?.id ?? null;
 		}
 		if (isPksSelected) {
 			const variantName = resolvePksVariantName(muridAgama);
@@ -410,7 +389,6 @@ export async function load({ parent, url, depends, locals }) {
 			return pksBaseMapel?.id ?? null;
 		}
 		return selectedMapelRecord?.id ?? null;
-		return agamaVariantRecords[0]?.id ?? null;
 	};
 
 	const daftarMurid: MuridRow[] = muridRecords.map((murid, index) => {
@@ -463,7 +441,6 @@ export async function load({ parent, url, depends, locals }) {
 		selectedMapelValue,
 		selectedMapel,
 		daftarMurid,
-		allowedAgamaForUser,
 		page: pageState
 	};
 }

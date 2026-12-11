@@ -4,6 +4,7 @@
 	import Icon from '$lib/components/icon.svelte';
 	import { toast } from '$lib/components/toast.svelte';
 	import { validatePassword } from '$lib/password-policy';
+	import { isPapbParent } from '$lib/papb';
 	import {
 		creatableUserRoles,
 		getUserRoles,
@@ -88,7 +89,12 @@
 		filteredPegawai.find((pegawai) => pegawai.id === Number(pegawaiId)) ?? null
 	);
 	const classById = $derived(new Map(kelasList.map((kelas) => [kelas.id, kelas])));
-	const visibleMapel = $derived(mataPelajaran.filter((mapel) => kelasIds.has(mapel.kelasId) || mataPelajaranIds.has(mapel.id)));
+	const visibleMapel = $derived(mataPelajaran.filter((mapel) =>
+		mataPelajaranIds.has(mapel.id) || (kelasIds.has(mapel.kelasId) && !isPapbParent(mapel.nama))
+	));
+	const hasPAPBUmum = $derived(mataPelajaran.some((mapel) =>
+		mataPelajaranIds.has(mapel.id) && isPapbParent(mapel.nama)
+	));
 	const classesWithoutMapel = $derived([...kelasIds].filter((kelasId) =>
 		!mataPelajaran.some((mapel) => mapel.kelasId === kelasId && mataPelajaranIds.has(mapel.id))
 	));
@@ -390,6 +396,11 @@
 									{/each}
 								</div>
 							</details>
+							{#if hasPAPBUmum}
+								<p class="text-warning text-sm">
+									Lepas pilihan PAPB Umum, lalu pilih varian agama yang diajar.
+								</p>
+							{/if}
 						</fieldset>
 
 					</div>

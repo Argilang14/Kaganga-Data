@@ -6,6 +6,7 @@ import { asc, and, eq } from 'drizzle-orm';
 import db from '$lib/server/db';
 import { getStudentEducationIdentity } from '$lib/server/education-units';
 import { getPrincipalPrintSignatures } from '$lib/server/print-signatures';
+import { readClassRaporCriteria, schoolRaporCriteria } from '$lib/server/rapor-kriteria';
 import type { RaporPrintData } from '$lib/server/pdf/templates/rapor';
 import { ensureKehadiranMuridSchema } from '$lib/server/db/ensure-dashboard-schema';
 import { ensureKehadiranHadirSchema } from '$lib/server/db/ensure-kehadiran-hadir';
@@ -208,15 +209,13 @@ export async function getRaporPreviewPayload({ locals, url }: RaporContext) {
 	const tpMode: 'compact' | 'full-desc' =
 		fullTPParam === 'desc' || fullTPParam === 'full-desc' ? 'full-desc' : 'compact';
 
-	// read optional intrakurikuler criteria overrides from query params
 	// read optional rapor periode (rts = rapor tengah semester, ras = rapor akhir semester)
 	const raporPeriode = parseRaporPeriode(url.searchParams.get('rapor_periode'));
 	const isRTS = raporPeriode === 'rts';
 
-	const kritCukupParam = url.searchParams.get('krit_cukup');
-	const kritBaikParam = url.searchParams.get('krit_baik');
-	const kritCukup = kritCukupParam ? Number(kritCukupParam) : undefined;
-	const kritBaik = kritBaikParam ? Number(kritBaikParam) : undefined;
+	const classCriteria =
+		murid.kelas?.sekolahId === sekolah.id ? await readClassRaporCriteria(murid.kelas.id) : null;
+	const { kritCukup, kritBaik } = classCriteria ?? schoolRaporCriteria(sekolah);
 
 	const [
 		asesmenSumatif,
@@ -598,6 +597,7 @@ export async function getRaporPreviewPayload({ locals, url }: RaporContext) {
 		},
 		showBgLogo,
 		raporPeriode,
+		hidePresentRow: url.searchParams.get('hide_present_row') === '1',
 		murid: {
 			nama: murid.nama,
 			nis: murid.nis,

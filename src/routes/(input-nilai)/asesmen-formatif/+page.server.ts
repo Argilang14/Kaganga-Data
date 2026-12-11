@@ -1,5 +1,6 @@
 import { canManageClassAcademics } from '$lib/server/academic-assessment-access';
 import { getAksesMapelUser } from '$lib/server/mapel-access';
+import { isPapbParent, isPapbSubject, matchesPapbVariant } from '$lib/papb';
 import { canAccessExportClass } from '$lib/server/class-export-access';
 import { error } from '@sveltejs/kit';
 import db from '$lib/server/db';
@@ -25,21 +26,6 @@ const DEFAULT_LINGKUP = 'Tanpa lingkup materi';
 const AGAMA_BASE_SUBJECT = 'Pendidikan Agama dan Budi Pekerti';
 const AGAMA_MAPEL_VALUE = 'agama';
 
-const AGAMA_VARIANT_MAP: Record<string, string> = {
-	islam: 'Pendidikan Agama Islam dan Budi Pekerti',
-	kristen: 'Pendidikan Agama Kristen dan Budi Pekerti',
-	protestan: 'Pendidikan Agama Kristen dan Budi Pekerti',
-	katolik: 'Pendidikan Agama Katolik dan Budi Pekerti',
-	katholik: 'Pendidikan Agama Katolik dan Budi Pekerti',
-	hindu: 'Pendidikan Agama Hindu dan Budi Pekerti',
-	budha: 'Pendidikan Agama Buddha dan Budi Pekerti',
-	buddha: 'Pendidikan Agama Buddha dan Budi Pekerti',
-	buddhist: 'Pendidikan Agama Buddha dan Budi Pekerti',
-	khonghucu: 'Pendidikan Agama Khonghucu dan Budi Pekerti',
-	'khong hu cu': 'Pendidikan Agama Khonghucu dan Budi Pekerti',
-	konghucu: 'Pendidikan Agama Khonghucu dan Budi Pekerti'
-};
-
 const PKS_BASE_SUBJECT = 'Pendalaman Kitab Suci';
 const PKS_MAPEL_VALUE = 'pks';
 
@@ -62,17 +48,8 @@ function normalizeText(value: string | null | undefined) {
 	return value?.trim().toLowerCase() ?? '';
 }
 
-function isAgamaSubject(name: string) {
-	return normalizeText(name).startsWith('pendidikan agama');
-}
-
 function isPksSubject(name: string) {
 	return normalizeText(name).startsWith('pendalaman kitab suci');
-}
-
-function resolveAgamaVariantName(agama: string | null | undefined) {
-	const normalized = normalizeText(agama);
-	return AGAMA_VARIANT_MAP[normalized] ?? null;
 }
 
 function resolvePksVariantName(agama: string | null | undefined) {
@@ -165,11 +142,6 @@ export async function load({ parent, url, depends, locals }) {
 	const access = canManage ? null : await getAksesMapelUser(user, kelasAktif.id);
 	if (access) mapelRecords = mapelRecords.filter((mapel) => access.ids.has(mapel.id));
 
-	const allowedAgamaForUser = access
-		? Object.entries(AGAMA_VARIANT_MAP).find(([, name]) =>
-				mapelRecords.some((record) => normalizeText(record.nama) === normalizeText(name))
-			)?.[0] ?? null
-		: null;
 	let agamaBaseMapel: (typeof mapelRecords)[number] | null = null;
 	const agamaVariantRecords: typeof mapelRecords = [];
 	let pksBaseMapel: (typeof mapelRecords)[number] | null = null;
@@ -177,8 +149,8 @@ export async function load({ parent, url, depends, locals }) {
 	const regularOptions: Array<{ value: string; nama: string }> = [];
 
 	for (const record of mapelRecords) {
-		if (isAgamaSubject(record.nama)) {
-			if (normalizeText(record.nama) === normalizeText(AGAMA_BASE_SUBJECT)) {
+		if (isPapbSubject(record.nama)) {
+			if (isPapbParent(record.nama)) {
 				agamaBaseMapel = record;
 			} else {
 				agamaVariantRecords.push(record);
@@ -199,7 +171,9 @@ export async function load({ parent, url, depends, locals }) {
 	const mapelOptions = [...regularOptions];
 	// Only show "Pendidikan Agama dan Budi Pekerti" if we have the base mapel OR variant records
 	// that actually exist in the kelas (not deleted)
-	if (agamaBaseMapel || agamaVariantRecords.length > 0) {
+	if (access) {
+		mapelOptions.unshift(...agamaVariantRecords.map(({ id, nama }) => ({ value: String(id), nama })));
+	} else if (agamaBaseMapel || agamaVariantRecords.length) {
 		const exists = mapelOptions.some(
 			(option) => normalizeText(option.nama) === normalizeText(AGAMA_BASE_SUBJECT)
 		);
@@ -256,7 +230,7 @@ export async function load({ parent, url, depends, locals }) {
 
 	const requestedValue = url.searchParams.get('mapel_id');
 	const requestedMapel = mapelRecords.find((row) => String(row.id) === requestedValue);
-	const requestedOption = requestedMapel && isAgamaSubject(requestedMapel.nama)
+	const requestedOption = !access && requestedMapel && isPapbSubject(requestedMapel.nama)
 		? AGAMA_MAPEL_VALUE
 		: requestedMapel && isPksSubject(requestedMapel.nama) ? PKS_MAPEL_VALUE : requestedValue;
 	const selectedMapelValue = mapelOptions.find((option) => option.value === requestedOption)?.value
@@ -287,9 +261,17 @@ export async function load({ parent, url, depends, locals }) {
 	const rawSearch = url.searchParams.get('q')?.trim() ?? '';
 	const searchTerm = rawSearch ? rawSearch : null;
 	const searchLower = searchTerm ? searchTerm.toLowerCase() : null;
-	const filteredMuridRecords = searchLower
-		? muridRecords.filter((murid) => murid.nama.toLowerCase().includes(searchLower))
-		: muridRecords;
+	const papbMapels = isAgamaSelected
+		? agamaVariantRecords
+		: selectedMapelRecord && isPapbSubject(selectedMapelRecord.nama)
+			? [selectedMapelRecord]
+			: null;
+
+	const filteredMuridRecords = muridRecords.filter(
+		(murid) =>
+			(!searchLower || murid.nama.toLowerCase().includes(searchLower)) &&
+			(!papbMapels || papbMapels.some((mapel) => matchesPapbVariant(mapel.nama, murid.agama)))
+	);
 
 	const totalItems = filteredMuridRecords.length;
 	const totalPages = Math.max(1, Math.ceil(totalItems / perPage));
@@ -420,18 +402,8 @@ export async function load({ parent, url, depends, locals }) {
 	}
 
 	const pickMapelIdForMurid = (muridAgama: string | null | undefined): number | null => {
-		if (isAgamaSelected) {
-			const variantName = resolveAgamaVariantName(muridAgama);
-			if (variantName) {
-				const variantRecord = mapelByName.get(normalizeText(variantName));
-				if (variantRecord) {
-					return variantRecord.id;
-				}
-			}
-			if (agamaBaseMapel) {
-				return agamaBaseMapel.id;
-			}
-			return agamaVariantRecords[0]?.id ?? null;
+		if (papbMapels) {
+			return papbMapels.find((record) => matchesPapbVariant(record.nama, muridAgama))?.id ?? null;
 		}
 		if (isPksSelected) {
 			const variantName = resolvePksVariantName(muridAgama);
@@ -535,7 +507,6 @@ export async function load({ parent, url, depends, locals }) {
 		tujuanGroups,
 		jumlahTujuan,
 		daftarMurid,
-		allowedAgamaForUser,
 		search: searchTerm,
 		page: {
 			currentPage,

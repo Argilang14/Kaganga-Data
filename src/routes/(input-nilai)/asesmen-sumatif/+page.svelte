@@ -14,6 +14,7 @@
 	import { showModal } from '$lib/components/global-modal.svelte';
 	import AgamaSelectBody from '$lib/components/asesmen-sumatif/AgamaSelectBody.svelte';
 	import { agamaVariantOptions, agamaParentName } from '$lib/statics';
+	import { matchesPapbVariant, muridAgamaKey, papbVariantKey } from '$lib/papb';
 	import ImportModalBody from '$lib/components/asesmen-sumatif/ImportModalBody.svelte';
 
 	type MapelOption = { value: string; nama: string };
@@ -43,7 +44,6 @@
 		selectedMapel: { id: number | null; nama: string } | null;
 		kelasAktif?: { nama?: string; fase?: string } | null;
 		daftarMurid: MuridRow[];
-		allowedAgamaForUser?: string | null;
 		page: PageState;
 	};
 
@@ -110,17 +110,6 @@
 	}
 
 	// Download template as Excel (.xlsx) — delegated to modular helper in $lib
-	function normalizeAgamaToKey(agama: string | null | undefined): string {
-		const n = agama?.trim().toLowerCase() ?? '';
-		if (n === 'islam') return 'islam';
-		if (n === 'kristen' || n === 'protestan') return 'kristen';
-		if (n === 'katolik' || n === 'katholik') return 'katolik';
-		if (n === 'hindu') return 'hindu';
-		if (n === 'buddha' || n === 'budha' || n === 'buddhist') return 'buddha';
-		if (n === 'khonghucu' || n === 'konghucu' || n === 'khong hu cu') return 'konghuchu';
-		return n;
-	}
-
 	async function downloadTemplate() {
 		try {
 			// Fetch all students in the class (bypass pagination) so the template
@@ -219,7 +208,7 @@
 								}
 								const filteredMurid = Array.isArray(daftarMuridExport)
 									? daftarMuridExport.filter(
-											(m: any) => !('agama' in m) || normalizeAgamaToKey(m.agama) === chosenKey
+											(m: any) => !('agama' in m) || muridAgamaKey(m.agama) === chosenKey
 										)
 									: daftarMuridExport;
 								await downloadTemplateXLSX({
@@ -241,6 +230,9 @@
 				return;
 			}
 
+			if (allMurid && papbVariantKey(currentMapelName)) {
+				daftarMuridExport = allMurid.filter((murid) => matchesPapbVariant(currentMapelName, murid.agama));
+			}
 			await downloadTemplateXLSX({
 				mapelName: currentMapelName,
 				kelasName: data.kelasAktif?.nama ?? 'Nama Kelas',
@@ -775,9 +767,7 @@
 											? 'Anda tidak memiliki izin untuk menilai'
 											: murid.canNilai
 												? 'Pilih mata pelajaran'
-												: data.allowedAgamaForUser
-													? `Hanya untuk murid beragama ${data.allowedAgamaForUser}`
-													: 'Anda tidak memiliki izin untuk menilai murid ini'}
+											: 'Anda tidak memiliki izin untuk menilai murid ini'}
 									>
 										<Icon name="edit" />
 										Nilai

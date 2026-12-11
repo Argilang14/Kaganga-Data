@@ -440,7 +440,7 @@ try {
 		...fields,
 		'Nama Peserta Didik': 'Siswa Kedua Uji',
 		NIK: '0000000000000021',
-		NISN: '0012345699'
+		NISN: '001234569'
 	};
 	const combinedParsed = await parse([fresh, { ...fields, NISN: 'invalid' }]);
 	const combinedPlan = await exchange.previewStudentExchange(combinedParsed, context);
@@ -457,6 +457,16 @@ try {
 	);
 	assert.equal((await get('SELECT COUNT(*) n FROM murid WHERE sekolah_id=?', [schoolId]))[0].n, 2);
 	await commit(combinedParsed, combinedPlan, [combinedPlan.rows[0].row]);
+	const [savedPartial] = await get('SELECT nisn FROM murid WHERE sekolah_id=? AND nik=?', [
+		schoolId,
+		fresh.NIK
+	]);
+	assert.equal(savedPartial.nisn, fresh.NISN);
+	assert.equal(
+		(await preview([{ ...fresh, 'Nama Peserta Didik': 'Murid lain', NIK: '' }])).rows[0].action,
+		'new',
+		'NISN kurang dari 10 digit tidak boleh mencocokkan murid lain'
+	);
 	await client.execute({
 		sql: "UPDATE murid_lifecycle SET status='alumni' WHERE sekolah_id=? AND identity_key=?",
 		args: [schoolId, `uid:${uid}`]

@@ -22,6 +22,7 @@ import { sql, eq, and, inArray, or, asc } from 'drizzle-orm';
 import { authority } from './utils.server';
 import { hashPassword } from '$lib/server/auth';
 import { validatePassword } from '$lib/password-policy';
+import { isPapbParent, papbVariantKey } from '$lib/papb';
 import { defaultPermissionsForType } from './permissions';
 import { fail } from '@sveltejs/kit';
 import { getLegacyWaliKelasIds } from '$lib/server/legacy-wali-kelas';
@@ -36,6 +37,17 @@ import {
 } from '$lib/user-role';
 
 const u = tableAuthUser;
+
+function papbAssignmentError(mapel: { nama: string; kelasId: number }[], kelasIds: number[]) {
+	if (mapel.some(({ nama }) => isPapbParent(nama)))
+		return 'Lepas pilihan PAPB Umum, lalu pilih varian agama yang diajar.';
+	if (
+		mapel.some(({ nama }) => papbVariantKey(nama)) &&
+		kelasIds.some((id) => !mapel.some(({ kelasId }) => kelasId === id))
+	)
+		return 'Pilih mata pelajaran yang diajar untuk setiap kelas penugasan.';
+	return null;
+}
 
 function parseIdList(value: FormDataEntryValue | null) {
 	if (!value) return [];
@@ -394,7 +406,7 @@ export const actions = {
 
 		if (mataPelajaranIds.length) {
 			const validMapel = await db
-				.select({ id: tableMataPelajaran.id, kelasId: tableMataPelajaran.kelasId })
+				.select({ id: tableMataPelajaran.id, kelasId: tableMataPelajaran.kelasId, nama: tableMataPelajaran.nama })
 				.from(tableMataPelajaran)
 				.innerJoin(tableKelas, eq(tableMataPelajaran.kelasId, tableKelas.id))
 				.where(
@@ -403,6 +415,8 @@ export const actions = {
 			if (new Set(validMapel.map((item) => item.id)).size !== mataPelajaranIds.length) {
 				return fail(400, { message: 'Mata pelajaran tidak valid untuk sekolah aktif' });
 			}
+			const papbError = papbAssignmentError(validMapel, kelasIds);
+			if (papbError) return fail(400, { message: papbError });
 			if (validMapel.some((item) => !kelasIds.includes(item.kelasId))) {
 				return fail(400, { message: 'Pilih kelas mengajar untuk setiap mata pelajaran yang ditugaskan.' });
 			}
@@ -593,7 +607,7 @@ export const actions = {
 
 		if (mataPelajaranIds.length) {
 			const validMapel = await db
-				.select({ id: tableMataPelajaran.id, kelasId: tableMataPelajaran.kelasId })
+				.select({ id: tableMataPelajaran.id, kelasId: tableMataPelajaran.kelasId, nama: tableMataPelajaran.nama })
 				.from(tableMataPelajaran)
 				.innerJoin(tableKelas, eq(tableMataPelajaran.kelasId, tableKelas.id))
 				.where(
@@ -602,6 +616,8 @@ export const actions = {
 			if (new Set(validMapel.map((item) => item.id)).size !== mataPelajaranIds.length) {
 				return fail(400, { message: 'Mata pelajaran tidak valid untuk sekolah aktif' });
 			}
+			const papbError = papbAssignmentError(validMapel, kelasIds);
+			if (papbError) return fail(400, { message: papbError });
 			if (validMapel.some((item) => !kelasIds.includes(item.kelasId))) {
 				return fail(400, { message: 'Pilih kelas mengajar untuk setiap mata pelajaran yang ditugaskan.' });
 			}

@@ -186,14 +186,23 @@ try {
 	async function importRows(rows) {
 		const workbook = new ExcelJS.Workbook(),
 			sheet = workbook.addWorksheet('Murid');
-		sheet.addRow(['Nama', 'NIPD', 'Rombel', 'NISN', 'Tanggal Lahir']);
-		for (const row of rows) sheet.addRow(row);
-		return post('/akademik?/save', {
-			tahunAjaranId: classRow.tahun_ajaran_id,
+		sheet.addRow(['Nama', 'NIPD', 'Rombel', 'NISN', 'Tanggal Lahir', 'Jenis Kelamin']);
+		for (const row of rows) sheet.addRow([...row, original.jenis_kelamin]);
+		const fields = {
 			semesterId: semester,
 			file: new Blob([await workbook.xlsx.writeBuffer()], {
 				type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
 			})
+		};
+		const route = '/api/rapor/impor-siswa';
+		const preview = await post(route, { ...fields, operation: 'preview' });
+		if (preview.status !== 200) return preview;
+		const plan = JSON.parse(preview.body);
+		return post(route, {
+			...fields,
+			operation: 'commit',
+			token: plan.token,
+			rows: plan.rows.map(({ row }) => row)
 		});
 	}
 	const list = await (await get(`/murid?kelas_id=${kelas}&q=Identitas%20QA`)).text();
@@ -236,6 +245,7 @@ try {
 				})
 			).rows;
 		}
+		result.murid = result.murid.map(({ kelas_id, updated_at, ...profile }) => profile);
 		return result;
 	}
 	const protectedBefore = await protectedData();
@@ -320,6 +330,15 @@ try {
 		tanggalMasuk: original.tanggal_masuk,
 		'alamat.jalan': 'Alamat QA'
 	};
+	for (const nisn of ['0012345', '001234567890']) {
+		result = await post(`/murid/form/${students[1].id}?/save`, { ...edit, nisn });
+		assert.equal(result.status, 200, result.body);
+		const saved = await db.execute({
+			sql: 'SELECT nisn FROM murid WHERE id=?',
+			args: [students[1].id]
+		});
+		assert.equal(saved.rows[0].nisn, nisn);
+	}
 	result = await post(`/murid/form/${students[1].id}?/save`, edit);
 	assert.equal(result.status, 200, result.body);
 	assert.equal(
@@ -331,7 +350,8 @@ try {
 		).rows[0].identity_uid,
 		links[1].identity_uid
 	);
-	result = await post(`/murid/${students[0].id}/delete?/delete`, {});
+	const archiveInput = { reason: 'keluar', tanggal: '2026-10-11' };
+	result = await post(`/murid/${students[0].id}/delete?/delete`, archiveInput);
 	assert.equal(result.status, 200, result.body);
 	const remaining = await (await get(`/murid?kelas_id=${kelas}&q=Identitas%20QA`)).text();
 	assert.doesNotMatch(remaining, />Identitas QA 1</);
@@ -429,7 +449,7 @@ try {
 		students[1].nama
 	);
 	result = await importRows([
-		['Nomor tidak valid', 'INVALID-QA', classRow.nama, '12345', original.tanggal_lahir]
+		['Nomor tidak valid', 'INVALID-QA', classRow.nama, '1234A', original.tanggal_lahir]
 	]);
 	assert.equal(result.status, 400, result.body);
 	const nextSemester = (
@@ -452,6 +472,17 @@ try {
 			args: [school, `uid:${links[1].identity_uid}`]
 		})
 	).rows[0];
+	result = await post('/murid/semua?view=arsip&/previewPromotion', {
+		lifecycleIds: sourceLifecycle.id,
+		targetClassId: kelas
+	});
+	assert.equal(result.status, 400, result.body);
+	assert.match(result.body, /Menunggu naik kelas/);
+	result = await post(`/murid/${students[1].id}/delete?/delete`, {
+		...archiveInput,
+		reason: 'naik_kelas'
+	});
+	assert.equal(result.status, 200, result.body);
 	result = await post('/murid/semua?view=arsip&/previewPromotion', {
 		lifecycleIds: sourceLifecycle.id,
 		targetClassId: kelas
@@ -540,9 +571,12 @@ try {
 	const firstStatus = (
 		await db.execute({ sql: 'SELECT status FROM murid_lifecycle WHERE id=?', args: [archived.id] })
 	).rows[0].status;
-	result = await post(`/murid/${students[1].id}/delete?/delete`, {});
+	result = await post(`/murid/${students[1].id}/delete?/delete`, archiveInput);
 	assert.equal(result.status, 409, result.body);
-	result = await post('/murid?/deleteSelected', { muridIds: [students[0].id, students[1].id] });
+	result = await post('/murid?/deleteSelected', {
+		...archiveInput,
+		muridIds: [students[0].id, students[1].id]
+	});
 	assert.equal(result.status, 409, result.body);
 	assert.equal(
 		(
@@ -563,7 +597,10 @@ try {
 		sql: 'UPDATE murid SET nama=? WHERE id=?',
 		args: [promotedRow.nama, promotedRow.id]
 	});
-	result = await post('/murid?/deleteSelected', { muridIds: [students[0].id, students[2].id] });
+	result = await post('/murid?/deleteSelected', {
+		...archiveInput,
+		muridIds: [students[0].id, students[2].id]
+	});
 	assert.equal(result.status, 200, result.body);
 	assert.equal(
 		(
@@ -583,17 +620,16 @@ try {
 		targetClassId: Number(target.lastInsertRowid)
 	});
 	assert.equal(result.status, 400, result.body);
-	await db.execute({
-		sql: "UPDATE auth_user SET type='user',jabatan_akses=NULL,permissions='[]' WHERE id=?",
-		args: [admin.id]
+	const employee = await db.execute({
+		sql: "INSERT INTO pegawai(sekolah_id,nama,nip,jenis,status,created_at) VALUES(?,'Guru QA Identitas','','guru','aktif',?)",
+		args: [school, now]
 	});
-	result = await post(`/murid/${students[1].id}/delete?/delete`, {});
+	await db.execute({
+		sql: "UPDATE auth_user SET type='user',roles=?,jabatan_akses=NULL,permissions='[]',pegawai_id=? WHERE id=?",
+		args: [JSON.stringify(['user']), Number(employee.lastInsertRowid), admin.id]
+	});
+	result = await post(`/murid/${students[1].id}/delete?/delete`, archiveInput);
 	assert.equal(result.status, 403, result.body);
-	await db.execute({ sql: "UPDATE auth_user SET type='admin' WHERE id=?", args: [admin.id] });
-	await db.execute({
-		sql: "UPDATE auth_user SET type='user',permissions='[\"murid_arsip\"]' WHERE id=?",
-		args: [admin.id]
-	});
 	result = await post('/murid/semua?view=arsip&/resolveIdentity', {
 		lifecycleIds: pending.id,
 		status: 'aktif',
@@ -602,9 +638,10 @@ try {
 		identityReviewed: 'true',
 		alasan: 'Tidak boleh diperiksa non-admin'
 	});
-	assert.equal(result.status, 403, result.body);
+	assert.equal(result.status, 303, result.body);
+	assert.equal(JSON.parse(result.body).location, '/forbidden?required=murid_arsip');
 	await db.execute({
-		sql: "UPDATE auth_user SET type='admin',permissions='[]' WHERE id=?",
+		sql: "UPDATE auth_user SET type='admin',roles=NULL,permissions='[]',pegawai_id=NULL WHERE id=?",
 		args: [admin.id]
 	});
 	assert.equal((await db.execute('PRAGMA foreign_key_check')).rows.length, 0);
@@ -634,7 +671,7 @@ try {
 		await page.waitForSelector('button[data-review-id]');
 		const tableWidth = await page.$eval('.archive-table', (el) => el.getBoundingClientRect().width);
 		await page.click('button[data-review-id]');
-		await page.waitForSelector('dialog[open] form[action="?/resolveIdentity"]');
+		await page.waitForSelector('dialog[open] form[action="?view=arsip&/resolveIdentity"]');
 		assert.equal(
 			await page.$eval('.archive-table', (el) => el.getBoundingClientRect().width),
 			tableWidth
@@ -643,7 +680,7 @@ try {
 		assert.ok(
 			await page.$eval('dialog[open] .modal-box', (el) => el.scrollWidth <= el.clientWidth + 1)
 		);
-		await page.$eval('form[action="?/resolveIdentity"]', (el) =>
+		await page.$eval('form[action="?view=arsip&/resolveIdentity"]', (el) =>
 			el.scrollIntoView({ block: 'center' })
 		);
 		assert.ok(
@@ -659,7 +696,7 @@ try {
 			fullPage: true
 		});
 	}
-	const reviewForm = 'form[action="?/resolveIdentity"]';
+	const reviewForm = 'form[action="?view=arsip&/resolveIdentity"]';
 	await page.select(`${reviewForm} select[name="status"]`, 'aktif');
 	await page.type(
 		`${reviewForm} textarea[name="alasan"]`,
@@ -687,7 +724,7 @@ try {
 		await page.goto(`${base}/murid?kelas_id=${kelas}&q=Identitas%20QA`, {
 			waitUntil: 'networkidle0'
 		});
-		assert.match(await page.content(), /Identitas QA 2/);
+		assert.doesNotMatch(await page.$eval('main', (el) => el.innerText), /Identitas QA 2/);
 		await page.screenshot({ path: path.join(folder, `murid-${width}.png`), fullPage: true });
 	}
 	await page.setViewport({ width: 1366, height: 900 });
@@ -695,7 +732,7 @@ try {
 	await page.screenshot({ path: path.join(folder, 'arsip.png'), fullPage: true });
 	await page.click('button[data-history-id]');
 	await page.waitForSelector('dialog[open] h2');
-	assert.equal(await page.$eval('dialog[open] h2', (el) => el.textContent), 'Riwayat Kelas');
+	assert.equal(await page.$eval('dialog[open] h2', (el) => el.textContent), 'Riwayat Pendidikan');
 	assert.ok(await page.$eval('dialog[open]', (el) => el.matches(':modal')));
 	await page.keyboard.press('Escape');
 	await page.waitForSelector('dialog[open]', { hidden: true });
@@ -709,8 +746,8 @@ try {
 		waitUntil: 'networkidle0'
 	});
 	await page.click('input[aria-label="Pilih Identitas QA 3"]:not(:disabled)');
-	const statusForm = 'form[action="?/updateStatus"]';
-	const placementForm = 'form[action="?/previewPromotion"]';
+	const statusForm = 'form[action="?view=arsip&/updateStatus"]';
+	const placementForm = 'form[action="?view=arsip&/previewPromotion"]';
 	await page.waitForSelector(statusForm);
 	assert.equal(await page.$(placementForm), null);
 	assert.equal(await page.$eval(`${statusForm} select[name="status"]`, (el) => el.value), '');
@@ -718,13 +755,30 @@ try {
 		await page.$$eval(`${statusForm} select option`, (els) =>
 			els.map((el) => el.textContent.trim())
 		),
-		['Pilih status tujuan', 'Aktif', 'Pindah Sekolah', 'Keluar Sekolah', 'Alumni / Lulus']
+		[
+			'Pilih status tujuan',
+			'Aktif',
+			'Pindah sekolah',
+			'Keluar sekolah',
+			'Lulus',
+			'Menunggu naik kelas',
+			'Menunggu pindah kelas'
+		]
 	);
 	await page.select(`${statusForm} select[name="status"]`, 'pindah');
 	assert.equal(await page.$eval(statusForm, (el) => el.checkValidity()), false);
 	await page.click(`${statusForm} input[type="checkbox"]`);
 	assert.equal(await page.$eval(statusForm, (el) => el.checkValidity()), true);
 	await page.screenshot({ path: path.join(folder, 'arsip-status-desktop.png'), fullPage: true });
+	result = await post(`/murid/${students[2].id}/delete?/delete`, {
+		...archiveInput,
+		reason: 'naik_kelas'
+	});
+	assert.equal(result.status, 200, result.body);
+	await page.goto(`${base}/murid/semua?view=arsip&q=Identitas%20QA%203`, {
+		waitUntil: 'networkidle0'
+	});
+	await page.click('input[aria-label="Pilih Identitas QA 3"]:not(:disabled)');
 	await page.click('input[aria-label="Penempatan Kelas"]');
 	await page.waitForSelector(placementForm);
 	assert.equal(await page.$(statusForm), null);
@@ -734,7 +788,7 @@ try {
 	);
 	await page.select('select[name="targetClassId"]', String(target.lastInsertRowid));
 	await page.click(`${placementForm} button[type="submit"]`);
-	await page.waitForSelector('form[action="?/promote"]');
+	await page.waitForSelector('form[action="?view=arsip&/promote"]');
 	for (const [width, height] of [
 		[1366, 900],
 		[390, 844],
@@ -753,19 +807,21 @@ try {
 			path: path.join(folder, `arsip-placement-${width}.png`),
 			fullPage: true
 		});
-		await page.$eval('form[action="?/promote"]', (el) => el.scrollIntoView({ block: 'center' }));
+		await page.$eval('form[action="?view=arsip&/promote"]', (el) =>
+			el.scrollIntoView({ block: 'center' })
+		);
 		await page.screenshot({
 			path: path.join(folder, `arsip-placement-details-${width}.png`),
 			fullPage: true
 		});
 	}
 	await page.select('select[name="targetClassId"]', '');
-	await page.waitForFunction(() => !document.querySelector('form[action="?/promote"]'));
+	await page.waitForFunction(() => !document.querySelector('form[action="?view=arsip&/promote"]'));
 	await page.select('select[name="targetClassId"]', String(target.lastInsertRowid));
 	await page.click(`${placementForm} button[type="submit"]`);
-	await page.waitForSelector('form[action="?/promote"]');
+	await page.waitForSelector('form[action="?view=arsip&/promote"]');
 	await page.click('input[aria-label="Pilih Identitas QA 3"]:not(:disabled)');
-	await page.waitForFunction(() => !document.querySelector('form[action="?/promote"]'));
+	await page.waitForFunction(() => !document.querySelector('form[action="?view=arsip&/promote"]'));
 	await page.click('input[aria-label="Pilih Identitas QA 3"]:not(:disabled)');
 	await page.click('input[aria-label="Status Sekolah"]');
 	await page.select(`${statusForm} select[name="status"]`, 'pindah');
@@ -786,7 +842,7 @@ try {
 	assert.equal(
 		(await db.execute({ sql: 'SELECT kelas_id FROM murid WHERE id=?', args: [students[2].id] }))
 			.rows[0].kelas_id,
-		kelas
+		null
 	);
 	assert.equal((await db.execute('PRAGMA foreign_key_check')).rows.length, 0);
 	assert.deepEqual(

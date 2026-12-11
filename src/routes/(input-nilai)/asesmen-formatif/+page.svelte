@@ -39,7 +39,6 @@
 		selectedMapel?: { id: number | null; nama: string } | null;
 		search: string | null;
 		page: PaginationState;
-		allowedAgamaForUser?: string | null;
 	};
 
 	let { data }: { data: PageData } = $props();
@@ -299,9 +298,7 @@
 										disabled
 										title={!canEdit
 											? 'Anda tidak memiliki izin untuk menilai'
-											: data.allowedAgamaForUser
-												? `Hanya untuk murid beragama ${data.allowedAgamaForUser}`
-												: 'Pilih mata pelajaran'}
+											: 'Pilih mata pelajaran'}
 									>
 										<Icon name="edit" />
 										Nilai

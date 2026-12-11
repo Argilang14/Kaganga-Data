@@ -51,6 +51,7 @@ export interface RaporPrintData {
 		nama: string;
 		deskripsi: string;
 	}>;
+	hidePresentRow?: boolean;
 	ketidakhadiran: {
 		hadir?: number;
 		sakit: number;

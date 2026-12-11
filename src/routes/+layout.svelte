@@ -29,7 +29,9 @@
 	const isLoginPage = $derived(page.url.pathname === '/login');
 	const isPublicGuestPage = $derived(page.url.pathname.startsWith('/tamu/'));
 	const isFluidWorkspace = $derived(
-		/^\/asrama(?:\/|$)/.test(page.url.pathname) ||
+		page.url.pathname === '/' ||
+			page.url.pathname === '/nilai-akhir' ||
+			/^\/asrama(?:\/|$)/.test(page.url.pathname) ||
 			/^\/murid(?:\/(?:semua|pasif|asrama))?\/?$/.test(page.url.pathname) ||
 			/^\/pengasuhan\/(ringkasan|piket|kejadian|perkembangan|sakit)\/?$/.test(page.url.pathname)
 	);

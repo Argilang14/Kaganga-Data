@@ -138,7 +138,7 @@
 									type="text"
 									inputmode="numeric"
 									class="input validator bg-base-200 dark:bg-base-300 w-full dark:border-none"
-									placeholder="10 digit atau kosong jika belum tersedia"
+									placeholder="Isi jika tersedia"
 									name="nisn"
 								/>
 							</fieldset>

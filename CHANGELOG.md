@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.3.8 - 2026-12-11
+
+- Membatasi pilihan kelas dan asrama sesuai penugasan serta merapikan tampilan Dashboard dan Rekap Nilai Akademik.
+- Menerima NISN dengan panjang yang beragam dan mempertahankan nol di awal.
+- Menambahkan pilihan tampilkan atau sembunyikan Hadir pada Rapor Akademik SR dan menyimpan kriteria Intrakurikuler per kelas dan semester.
+- Membatasi akses dan input nilai PAPB sesuai varian agama, kelas penugasan, dan agama murid.
+- Memisahkan perpindahan kelas dan asrama, serta menampilkan NIP terbaru Wali Asuh pada Rapor Keasramaan periode aktif.
+- Lihat [catatan rilis dan panduan pembaruan v2.3.8](docs/releases/v2.3.8.md).
+
 ## 2.3.7 - 2026-12-05
 
 - Membuka edit lingkup materi dan tujuan pembelajaran untuk Guru Mapel sesuai penugasan, memperbaiki akses Guru PABP, dan menyesuaikan akses Kokurikuler serta Ekstrakurikuler.

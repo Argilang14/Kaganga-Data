@@ -280,7 +280,10 @@
 				<tbody>
 					{#each registry.students as student, index (student.id)}
 						{@const waitingForClass =
-							registry.view === 'pasif' && student.status === 'aktif' && !student.placement_status}
+							registry.view === 'pasif' && student.status === 'aktif' &&
+							student.kelas_id === null && !student.placement_status}
+						{@const waitingForDorm =
+							student.status === 'aktif' && !student.review && student.waiting_dorm_placement === 1}
 						<tr data-gender={student.jenis_kelamin}>
 							<td class="text-base-content/60">{(registry.page - 1) * 20 + index + 1}</td>
 							<td
@@ -303,19 +306,27 @@
 									class:badge-success={student.status === 'aktif' &&
 										!student.review &&
 										!student.placement_status &&
+										!waitingForDorm &&
 										!waitingForClass}
 									class:badge-warning={student.review === 1 ||
 										!!student.placement_status ||
+										waitingForDorm ||
 										waitingForClass ||
 										student.status === 'pindah'}
 									class:badge-neutral={student.status === 'keluar' || student.status === 'alumni'}
 									>{student.review
 										? 'Periksa identitas'
-										: waitingForClass
+										: waitingForDorm && !student.placement_status
+											? passiveStatusLabels.pindah_asrama
+											: waitingForClass
 											? 'Belum mendapat kelas'
 											: (statusLabels[student.placement_status ?? student.status] ??
 												student.status)}</span
-								>{#if student.tanggal_status}<p class="mt-1 text-xs text-base-content/60">
+								>{#if waitingForDorm && student.placement_status}
+									<span class="badge badge-sm badge-warning badge-soft mt-1 h-auto py-1 text-left whitespace-normal">
+										{passiveStatusLabels.pindah_asrama}
+									</span>
+								{/if}{#if student.tanggal_status}<p class="mt-1 text-xs text-base-content/60">
 										{student.tanggal_status}
 									</p>{/if}{#if student.alasan}<p
 										class="mt-1 line-clamp-2 text-xs break-words text-base-content/60"
@@ -367,7 +378,7 @@
 									{#if registry.view === 'asrama' && student.canPassivate}
 										<a
 											class="btn btn-sm btn-error btn-soft rounded-l-none shadow-none"
-											href={resolve(`/murid/${student.id}/delete`)}
+											href={resolve(`/murid/${student.id}/delete?student_view=asrama`)}
 											use:modalRoute={'delete-murid'}
 											title="Jadikan pasif murid"
 											aria-label={'Jadikan pasif ' + student.nama}><Icon name="archive" /></a

@@ -2,6 +2,7 @@
 	import { page } from '$app/state';
 	import { invalidate } from '$app/navigation';
 	import StudentPassiveFields from './student-passive-fields.svelte';
+	import { canDorm } from '$lib/dormitory';
 	import Icon from '$lib/components/icon.svelte';
 	import DeleteMurid from '../../../routes/(informasi-umum)/murid/[id]/delete/+page.svelte';
 	import DetailMurid from '../../../routes/(informasi-umum)/murid/[id]/+page.svelte';
@@ -105,7 +106,10 @@
 						dan {bulkModalData.selectedMurids.length - 5} murid lainnya
 					</p>
 				{/if}
-				<StudentPassiveFields formId="form-bulk-delete" />
+				<StudentPassiveFields
+					formId="form-bulk-delete"
+					canChangeDormPlacement={canDorm(page.data.user, 'penempatan')}
+				/>
 				<div class="modal-action">
 					<button class="btn btn-soft shadow-none" type="button" onclick={() => history.back()}>
 						<Icon name="close" />

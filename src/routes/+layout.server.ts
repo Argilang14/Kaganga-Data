@@ -1,9 +1,9 @@
-import { schoolWideAcademic, hasRole } from '$lib/user-role';
+import { canSwitchSchoolContext, schoolWideAcademic, hasRole } from '$lib/user-role';
 import { martikulasiClassIds } from '$lib/server/martikulasi-access';
 import { accessibleClassIds } from '$lib/server/student-access';
 import db from '$lib/server/db';
 import { resolveSekolahAcademicContext } from '$lib/server/db/academic';
-import { tableKelas, tablePegawai, tableAuthUserMataPelajaran } from '$lib/server/db/schema';
+import { tableKelas, tablePegawai } from '$lib/server/db/schema';
 import { cookieNames, findTitleByPath } from '$lib/utils.js';
 import { redirect } from '@sveltejs/kit';
 import type { LayoutServerLoad } from './$types';
@@ -11,7 +11,8 @@ import { asc, eq, inArray } from 'drizzle-orm';
 import { isHomeroomPage, isHomeroomTeacher, isTeachingClassPage } from '$lib/homeroom-access';
 import { getLegacyWaliKelasIds, isLegacyWaliKelas } from '$lib/server/legacy-wali-kelas';
 import { getAssignmentSummaries } from '$lib/server/assignment-summary';
-import { dormView, dormCookie } from '$lib/server/dormitory-access';
+import { dormView, dormRooms, dormCookie } from '$lib/server/dormitory-access';
+import { navbarClassChoices } from '$lib/server/navbar-class-choices';
 import { hasSchoolWideOperationalAccess } from '$lib/access-position';
 
 export const load: LayoutServerLoad = async ({ url, locals, cookies }) => {
@@ -23,6 +24,13 @@ export const load: LayoutServerLoad = async ({ url, locals, cookies }) => {
 	const sekolah = locals.sekolah;
 	const user = locals.user ?? null;
 	const academicContext = sekolah?.id ? await resolveSekolahAcademicContext(sekolah.id) : null;
+
+	const activeSemester = academicContext?.tahunAjaranList
+		.find((year) => year.isAktif)
+		?.semester.find((semester) => semester.isAktif);
+	const kelasSwitcher = sekolah
+		? await navbarClassChoices(user ?? undefined, sekolah.id, activeSemester?.id ?? null)
+		: [];
 
 	let daftarKelas: Array<{
 		id: number;
@@ -56,6 +64,10 @@ export const load: LayoutServerLoad = async ({ url, locals, cookies }) => {
 			});
 	}
 
+	if (activeSemester && isTeachingClassPage(url.pathname) && hasRole(user, 'user') && !canSwitchSchoolContext(user)) {
+		const allowed = new Set(kelasSwitcher.map((kelas) => kelas.id));
+		daftarKelas = daftarKelas.filter((kelas) => allowed.has(kelas.id));
+	}
 	const kelasIdParam = url.searchParams.get('kelas_id');
 	if (
 		user?.type === 'user' &&
@@ -156,22 +168,6 @@ export const load: LayoutServerLoad = async ({ url, locals, cookies }) => {
 		}
 	}
 
-	// For user type (guru), check if they have any mata pelajaran assigned
-	// (either via direct column or many-to-many table)
-	let hasMataPelajaran = false;
-	if (user?.type === 'user' && !hasSchoolWideOperationalAccess(user)) {
-		const u = user as { id?: number; mataPelajaranId?: number | null };
-		hasMataPelajaran = !!u.mataPelajaranId;
-		if (!hasMataPelajaran && u.id) {
-			const records = await db.query.tableAuthUserMataPelajaran.findMany({
-				columns: { id: true },
-				where: eq(tableAuthUserMataPelajaran.authUserId, u.id),
-				limit: 1
-			});
-			hasMataPelajaran = records.length > 0;
-		}
-	}
-
 	// Set cookies AFTER all async operations are complete
 	const dormHistory =
 		url.searchParams.get('riwayat') === '1' || url.pathname === '/asrama/riwayat';
@@ -206,6 +202,8 @@ export const load: LayoutServerLoad = async ({ url, locals, cookies }) => {
 
 	return {
 		daftarAsrama: dorm.rooms,
+		asramaSwitcher: (await dormRooms(locals, { switcher: true })).map(({ id, nama, asrama }) => ({ id, nama, asrama })),
+		kelasSwitcher,
 		asramaAktif: dorm.room,
 		assignmentSummary:
 			user && sekolah?.id
@@ -223,7 +221,6 @@ export const load: LayoutServerLoad = async ({ url, locals, cookies }) => {
 		daftarKelas,
 		kelasAktif,
 		user: userForClient,
-		hasMataPelajaran,
 		activeSemesterTipe: academicContext?.activeSemesterTipe ?? null,
 		academicContext
 	};

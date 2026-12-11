@@ -560,6 +560,7 @@ export const studentArchiveActions: Actions = {
 							.set({
 								status: 'aktif',
 								placementStatus: null,
+								waitingDormPlacement: row.status === 'aktif' ? row.waitingDormPlacement : 0,
 								tanggalStatus: null,
 								alasan: alasan || null,
 								updatedAt: new Date().toISOString()
@@ -660,6 +661,7 @@ export const studentArchiveActions: Actions = {
 					.set({
 						status: status as MuridLifecycleStatus,
 						placementStatus: null,
+						waitingDormPlacement: status === 'aktif' && row.status === 'aktif' ? row.waitingDormPlacement : 0,
 						needsIdentityReview: 0,
 						tanggalStatus: status === 'aktif' ? null : tanggalStatus,
 						alasan,

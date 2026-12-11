@@ -28,7 +28,6 @@
 	} from '$lib/single-preview-logic-sr';
 	import { loadBulkPreviews_robust, buildBulkErrorMessage } from '$lib/bulk-preview-logic-sr';
 	import {
-		DEFAULT_RAPOR_CRITERIA,
 		type ParentSignatureChoice,
 		type RaporPeriode
 	} from '$lib/rapor-params';
@@ -223,6 +222,7 @@
 	let previewLoading = $state(false);
 	let previewError = $state<string | null>(null);
 	let showBgLogo = $state(true);
+	let hidePresentRow = $state(false);
 	let downloadLoading = $state(false);
 	let jurnalTanggalMulai = $state('');
 	let jurnalTanggalSelesai = $state('');
@@ -397,28 +397,9 @@
 	let fullTP = $state<'compact' | 'full-desc'>('compact');
 	let parentSignature = $state<ParentSignatureChoice>('auto');
 
-	// Kriteria intrakurikuler (defaults per spec)
-
-	let kritCukup = $state<number>(DEFAULT_RAPOR_CRITERIA.kritCukup);
-	let kritBaik = $state<number>(DEFAULT_RAPOR_CRITERIA.kritBaik);
-
-	// Load persisted criteria from localStorage (if available)
-	// Load persisted criteria from server (if available). Falls back to defaults.
-	onMount(async () => {
+	onMount(() => {
 		jurnalTanggalMulai = data.tanggalMasuk ?? '';
 		jurnalTanggalSelesai = data.tanggalBagiRaport ?? '';
-		try {
-			const res = await fetch('/api/sekolah/rapor-kriteria');
-			if (res.ok) {
-				const json = await res.json();
-				const lc = json?.cukup;
-				const lb = json?.baik;
-				if (lc !== undefined && !Number.isNaN(Number(lc))) kritCukup = Number(lc);
-				if (lb !== undefined && !Number.isNaN(Number(lb))) kritBaik = Number(lb);
-			}
-		} catch {
-			// ignore network errors — keep defaults
-		}
 	});
 
 	// bulk print state
@@ -882,7 +863,6 @@
 							? daftarMurid.find((m) => m.id === murid?.id)?.penempatan_id
 							: undefined,
 					tpMode: fullTP,
-					kriteria: { kritCukup, kritBaik },
 					template: documentType === 'piagam' ? selectedTemplate : undefined,
 					pdfVariant,
 					docLabel,
@@ -890,6 +870,7 @@
 					raporPeriode:
 						documentType === 'rapor' && selectedRaporPeriode ? selectedRaporPeriode : undefined,
 					parentSignature: documentType === 'rapor' ? parentSignature : undefined,
+					hidePresentRow: documentType === 'rapor' && hidePresentRow,
 					orientation:
 						documentType === 'jadwal-pelajaran' || documentType === 'kalender-pendidikan'
 							? selectedJadwalOrientation
@@ -1118,7 +1099,6 @@
 							: undefined,
 					semesterId: documentType === 'keasramaan' ? data.dormReport?.semesterId : undefined,
 					tpMode: fullTP === 'full-desc' ? 'full-desc' : undefined,
-					criteria: { kritCukup, kritBaik },
 					template: documentType === 'piagam' ? selectedTemplate : undefined,
 					pdfVariant,
 					docLabel: selectedDocumentEntry?.label ?? documentType,
@@ -1128,6 +1108,7 @@
 					raporPeriode:
 						documentType === 'rapor' && selectedRaporPeriode ? selectedRaporPeriode : undefined,
 					parentSignature: documentType === 'rapor' ? parentSignature : undefined,
+					hidePresentRow: documentType === 'rapor' && hidePresentRow,
 					kartuLayout: documentType === 'kartu-absensi' ? selectedKartuLayout : undefined
 				})
 			});
@@ -1886,6 +1867,24 @@
 				Tanda tangan digital kepsek
 			</label>
 		{/if}
+		{#if isSRVariant && selectedDocument === 'rapor'}
+			<button
+				type="button"
+				class="btn btn-sm btn-soft mb-2 shadow-none"
+				disabled={downloadLoading}
+				onclick={() => {
+					hidePresentRow = !hidePresentRow;
+					if (pdfViewerUrl) {
+						URL.revokeObjectURL(pdfViewerUrl);
+						pdfViewerUrl = '';
+						pdfViewerTitle = '';
+						if (selectedMurid) void loadPdf(selectedMurid);
+					}
+				}}
+			>
+				{hidePresentRow ? 'Tampilkan baris Hadir' : 'Sembunyikan baris Hadir'}
+			</button>
+		{/if}
 		<PreviewFooter
 			{hasMurid}
 			{muridCount}
@@ -1902,8 +1901,6 @@
 			onParentSignatureChange={(value: ParentSignatureChoice) => {
 				parentSignature = value;
 			}}
-			{kritCukup}
-			{kritBaik}
 			tpMode={fullTP}
 			kelasId={data.kelasId ?? null}
 			{showBgLogo}
@@ -1915,29 +1912,10 @@
 					pdfViewerTitle = '';
 				}
 			}}
-			onSetKriteria={(cukup: number, baik: number) => {
-				// optimistic update in UI
-				kritCukup = cukup;
-				kritBaik = baik;
-				// persist to server (requires sekolah_manage permission)
-				fetch('/api/sekolah/rapor-kriteria', {
-					method: 'PUT',
-					headers: { 'Content-Type': 'application/json' },
-					body: JSON.stringify({ cukup: kritCukup, baik: kritBaik })
-				})
-					.then(async (res) => {
-						if (res.ok) {
-							toast('Kriteria rapor tersimpan di server.', 'success');
-						} else {
-							const payload = await res.json().catch(() => ({}));
-							console.error('Gagal menyimpan kriteria rapor', payload);
-							toast(payload?.error ?? 'Gagal menyimpan kriteria rapor.', 'error');
-						}
-					})
-					.catch((err) => {
-						console.error('Error saving kriteria rapor', err);
-						toast('Gagal menyimpan kriteria rapor (jaringan).', 'error');
-					});
+			onCriteriaSaved={() => {
+				if (pdfViewerUrl) URL.revokeObjectURL(pdfViewerUrl);
+				pdfViewerUrl = '';
+				pdfViewerTitle = '';
 			}}
 			onToggleFullTP={(value: 'compact' | 'full-desc') => {
 				fullTP = value;

@@ -5,6 +5,7 @@ import { canAccessExportClass } from './class-export-access';
 import { getAksesMapelUser } from './mapel-access';
 import db from './db';
 import { activeMuridSql } from './murid-query';
+import { isPapbSubject, matchesPapbVariant } from '$lib/papb';
 
 type ClassActivity = 'kokurikuler' | 'ekstrakurikuler';
 
@@ -72,16 +73,20 @@ export async function assertAcademicAssessmentAccess(
 	const { user, sekolah } = locals;
 	if (!user || !sekolah || !classId)
 		error(403, 'Kelas berada di luar penugasan penilaian akademik.');
+	let subjectName: string | undefined;
 	if (typeof subjectId === 'number') {
 		const subject = await assertAcademicSubjectAccess(locals, subjectId);
 		if (subject.kelasId !== classId) error(403, 'Mata pelajaran berada di luar kelas murid.');
+		subjectName = subject.nama;
 	} else if (!(await canManageClassAcademics(user, sekolah.id, classId, subjectId))) {
 		error(403, 'Penilaian ini berada di luar cakupan penugasan akun.');
 	}
 	const active = await db.$client.execute({
-		sql: `SELECT m.id FROM murid m JOIN kelas k ON k.id=m.kelas_id JOIN semester s ON s.id=m.semester_id JOIN tahun_ajaran t ON t.id=s.tahun_ajaran_id WHERE m.id=? AND m.sekolah_id=? AND k.id=? AND k.semester_id=m.semester_id AND s.is_aktif=1 AND t.is_aktif=1 AND ${activeMuridSql('m')}`,
+		sql: `SELECT m.agama FROM murid m JOIN kelas k ON k.id=m.kelas_id JOIN semester s ON s.id=m.semester_id JOIN tahun_ajaran t ON t.id=s.tahun_ajaran_id WHERE m.id=? AND m.sekolah_id=? AND k.id=? AND k.semester_id=m.semester_id AND s.is_aktif=1 AND t.is_aktif=1 AND ${activeMuridSql('m')}`,
 		args: [studentId, sekolah.id, classId]
 	});
 	if (!active.rows.length)
 		error(409, 'Murid belum berada pada kelas dan periode aktif. Muat ulang halaman.');
+	if (isPapbSubject(subjectName) && !matchesPapbVariant(subjectName, String(active.rows[0].agama ?? '')))
+		error(403, 'Pilih varian PAPB yang sesuai dengan agama murid di Data Peserta Didik.');
 }

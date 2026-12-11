@@ -8,6 +8,9 @@
 //   daftar murid dan backstop redirect varian).
 
 import { agamaMapelOptions, agamaParentName, pksMapelOptions, pksParentName } from '$lib/statics';
+import { muridAgamaKey } from '$lib/papb';
+
+export { muridAgamaKey } from '$lib/papb';
 
 export type MapelPickerRow = { id: number; nama: string | null; namaLokal: string | null };
 export type MapelPickerOption = { id: number; nama: string };
@@ -47,36 +50,6 @@ function namaVarianDariKey(family: 'agama' | 'pks', key: string): string | null 
 	return options.find((option) => option.key === key)?.name ?? null;
 }
 
-/** Key agama murid dari teks bebas kolom agama (mis. "Kristen", "Katolik"). */
-export function muridAgamaKey(agama: string | null | undefined): string | null {
-	switch (norm(agama)) {
-		case 'islam':
-			return 'islam';
-		case 'kristen':
-		case 'protestan':
-			return 'kristen';
-		case 'katolik':
-		case 'katholik':
-			return 'katolik';
-		case 'hindu':
-			return 'hindu';
-		case 'buddha':
-		case 'budha':
-		case 'buddhist':
-			return 'buddha';
-		case 'khonghucu':
-		case 'konghucu':
-		case 'khong hu cu':
-			return 'konghuchu';
-		case 'kepercayaan':
-		case 'penghayat':
-		case 'penghayat kepercayaan':
-			return 'kepercayaan';
-		default:
-			return null;
-	}
-}
-
 /**
  * Nama varian yang seharusnya dipakai untuk murid ini pada keluarga mapel
  * aktif. Null = tidak ada varian spesifik (induk/umum dipakai).
@@ -93,7 +66,7 @@ export function namaVarianUntukMurid(
 	if (!family) return null;
 
 	const key = muridAgamaKey(muridAgama);
-	if (!key || key === 'umum') {
+	if (!key) {
 		// Murid tanpa agama dikenal / induk umum.
 		return family === 'agama' ? agamaParentName : pksParentName;
 	}

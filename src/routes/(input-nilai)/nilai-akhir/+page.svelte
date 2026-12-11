@@ -145,7 +145,7 @@
 	</div>
 {/if}
 
-<div class="card bg-base-100 rounded-lg border border-none p-4 shadow-md">
+<div class="grade-recap card bg-base-100 rounded-lg border border-none p-4 shadow-md">
 	<div class="mb-4 flex flex-col gap-2 sm:flex-row sm:justify-between">
 		<div>
 			<h2 class="text-xl font-bold">Rekapitulasi Nilai Akhir</h2>
@@ -156,7 +156,7 @@
 		<LegerDownload kelasId={kelasAktif?.id ?? null} />
 	</div>
 
-	<div class="stats dark:bg-base-200 shadow-md">
+	<div class="grade-summary stats dark:bg-base-200 w-full shadow-md">
 		<div class="stat">
 			<div class="stat-title">Jumlah Murid</div>
 			<div class="stat-value text-lg">{summary.totalMurid}</div>
@@ -175,7 +175,7 @@
 		</div>
 
 		<div class="stat">
-			<div class="stat-title">Estrakurikuler</div>
+			<div class="stat-title">Ekstrakurikuler</div>
 			<div class="stat-value text-lg">{summary.totalEkstrakurikuler}</div>
 			<div class="stat-desc text-wrap">Jumlah kegiatan ekstrakurikuler</div>
 		</div>
@@ -203,26 +203,37 @@
 	</form>
 
 	<div
-		class="bg-base-100 dark:bg-base-200 mt-4 overflow-x-auto rounded-md shadow-md dark:shadow-none"
+		class="grade-table-scroll bg-base-100 dark:bg-base-200 mt-4 overflow-x-auto rounded-md shadow-md dark:shadow-none"
+		role="region"
+		aria-label="Tabel rekap nilai akhir"
+		tabindex={hasRows ? 0 : undefined}
 	>
-		<table class="border-base-200 table border dark:border-none">
-			<thead>
-				<tr class="bg-base-200 dark:bg-base-300 text-base-content text-left font-bold">
-					<th style="width: 50px; min-width: 40px;">Peringkat</th>
-					<th class="w-full" style="min-width: 140px;">Nama</th>
-					<th style="min-width: 140px;">Rata-rata Intrakurikuler</th>
-					<th style="min-width: 140px;">Level Martikulasi</th>
-					<th style="width: 120px;">Rata-rata Kokurikuler</th>
-					<th style="width: 120px;">Rata-rata Ekstrakurikuler</th>
-				</tr>
-			</thead>
-			<tbody>
-				{#if hasRows}
+		{#if hasRows}
+			<table class="border-base-200 table min-w-[56rem] table-fixed border dark:border-none">
+				<colgroup>
+					<col class="w-24" />
+					<col />
+					<col class="w-40" />
+					<col class="w-36" />
+					<col class="w-44" />
+					<col class="w-44" />
+				</colgroup>
+				<thead>
+					<tr class="bg-base-200 dark:bg-base-300 text-base-content text-left font-bold">
+						<th scope="col">Peringkat</th>
+						<th scope="col" class="grade-name">Nama</th>
+						<th scope="col">Rata-rata Intrakurikuler</th>
+						<th scope="col">Level Martikulasi</th>
+						<th scope="col">Rata-rata Kokurikuler</th>
+						<th scope="col">Rata-rata Ekstrakurikuler</th>
+					</tr>
+				</thead>
+				<tbody>
 					{#each daftarNilai as murid (murid.id)}
 						<tr>
 							<td>{murid.peringkat}</td>
-							<td>{@html searchQueryMarker(data.page.search, murid.nama)}</td>
-							<td class="flex items-center gap-2">
+							<td class="grade-name">{@html searchQueryMarker(data.page.search, murid.nama)}</td>
+							<td>
 								<a
 									class="btn btn-sm btn-soft items-center gap-3 shadow-none"
 									title={`Lihat nilai akhir ${murid.nama}`}
@@ -258,7 +269,7 @@
 										})}
 								>
 									<Icon name="eye" />
-									<span class="whitespace-nowrap">{murid.levelMartikulasi ?? '—'}</span>
+									<span class="min-w-0 whitespace-normal">{murid.levelMartikulasi ?? '—'}</span>
 								</button>
 							</td>
 							<td>
@@ -269,7 +280,7 @@
 										`/nilai-akhir/nilai-kokurikuler?murid_id=${murid.id}`}
 								>
 									<Icon name="eye" />
-									<span class="whitespace-nowrap">{murid.kriteriaKokurikuler ?? '—'}</span>
+									<span class="min-w-0 whitespace-normal">{murid.kriteriaKokurikuler ?? '—'}</span>
 									<div>
 										{murid.jumlahKokurikulerDinilai}
 										{#if murid.totalKokurikulerRelevan}
@@ -288,7 +299,7 @@
 									href={murid.eksDetailHref ?? `/nilai-akhir/nilai-ekstra?murid_id=${murid.id}`}
 								>
 									<Icon name="eye" />
-									<span class="whitespace-nowrap">{murid.kriteriaEkstrakurikuler ?? '—'}</span>
+									<span class="min-w-0 whitespace-normal">{murid.kriteriaEkstrakurikuler ?? '—'}</span>
 									<div>
 										{murid.jumlahEkstrakurikulerDinilai}
 										{#if murid.totalEkstrakurikulerRelevan}
@@ -301,15 +312,11 @@
 							</td>
 						</tr>
 					{/each}
-				{:else}
-					<tr>
-						<td class="p-8 text-center" colspan="6">
-							<em class="opacity-60">Belum ada data nilai akhir untuk ditampilkan.</em>
-						</td>
-					</tr>
-				{/if}
-			</tbody>
-		</table>
+				</tbody>
+			</table>
+		{:else}
+			<p class="p-8 text-center italic opacity-60">Belum ada data nilai akhir untuk ditampilkan.</p>
+		{/if}
 	</div>
 
 	<div class="join mx-auto mt-4">
@@ -326,3 +333,73 @@
 		{/each}
 	</div>
 </div>
+
+<style>
+	.grade-recap {
+		container: grade-recap / inline-size;
+	}
+
+	.grade-summary {
+		display: grid;
+		grid-auto-flow: row;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+	}
+
+	.grade-summary .stat {
+		min-width: 0;
+		padding-inline: 1rem;
+	}
+
+	.grade-summary :is(.stat-title, .stat-desc) {
+		white-space: normal;
+	}
+
+	.grade-name {
+		overflow-wrap: anywhere;
+	}
+
+	.grade-table-scroll .btn {
+		max-width: 100%;
+		height: auto;
+		gap: 0.5rem;
+		padding-block: 0.375rem;
+		text-align: start;
+	}
+
+	.grade-table-scroll:focus-visible {
+		outline: 2px solid var(--color-primary);
+		outline-offset: -2px;
+	}
+
+	@container grade-recap (min-width: 42rem) {
+		.grade-summary {
+			grid-template-columns: repeat(4, minmax(0, 1fr));
+		}
+	}
+
+	@container grade-recap (min-width: 56rem) {
+		.grade-recap .grade-table-scroll {
+			overflow-x: clip;
+		}
+	}
+
+	@container grade-recap (min-width: 75rem) {
+		col:nth-child(n + 3) {
+			width: 14%;
+		}
+	}
+
+	@container grade-recap (min-width: 38rem) and (max-width: 56rem) {
+		.grade-name {
+			position: sticky;
+			left: 0;
+			z-index: 1;
+			background: var(--color-base-100);
+			border-inline-end: 1px solid var(--color-base-200);
+		}
+
+		thead .grade-name {
+			background: var(--color-base-200);
+		}
+	}
+</style>

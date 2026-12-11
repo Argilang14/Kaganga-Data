@@ -1,4 +1,5 @@
 import { canManageClassAcademics } from '$lib/server/academic-assessment-access';
+import { isPapbSubject, matchesPapbVariant } from '$lib/papb';
 import type { RequestHandler } from '@sveltejs/kit';
 import db from '$lib/server/db';
 import { schoolWideAcademic } from '$lib/user-role';
@@ -19,23 +20,7 @@ import {
 } from '$lib/server/db/schema';
 import { eq, and, asc } from 'drizzle-orm';
 
-const AGAMA_BASE_SUBJECT = 'Pendidikan Agama dan Budi Pekerti';
 const PKS_BASE_SUBJECT = 'Pendalaman Kitab Suci';
-const AGAMA_VARIANT_MAP: Record<string, string> = {
-	islam: 'Pendidikan Agama Islam dan Budi Pekerti',
-	kristen: 'Pendidikan Agama Kristen dan Budi Pekerti',
-	protestan: 'Pendidikan Agama Kristen dan Budi Pekerti',
-	katolik: 'Pendidikan Agama Katolik dan Budi Pekerti',
-	katholik: 'Pendidikan Agama Katolik dan Budi Pekerti',
-	hindu: 'Pendidikan Agama Hindu dan Budi Pekerti',
-	budha: 'Pendidikan Agama Buddha dan Budi Pekerti',
-	buddha: 'Pendidikan Agama Buddha dan Budi Pekerti',
-	buddhist: 'Pendidikan Agama Buddha dan Budi Pekerti',
-	khonghucu: 'Pendidikan Agama Khonghucu dan Budi Pekerti',
-	'khong hu cu': 'Pendidikan Agama Khonghucu dan Budi Pekerti',
-	konghucu: 'Pendidikan Agama Khonghucu dan Budi Pekerti'
-};
-
 const PKS_VARIANT_MAP: Record<string, string> = {
 	islam: 'Pendalaman Kitab Suci Islam',
 	kristen: 'Pendalaman Kitab Suci Kristen',
@@ -53,11 +38,6 @@ const PKS_VARIANT_MAP: Record<string, string> = {
 
 function normalizeText(value: string | null | undefined) {
 	return value?.trim().toLowerCase() ?? '';
-}
-
-function resolveAgamaVariantName(agama: string | null | undefined) {
-	const normalized = normalizeText(agama);
-	return AGAMA_VARIANT_MAP[normalized] ?? null;
 }
 
 function resolvePksVariantName(agama: string | null | undefined) {
@@ -352,9 +332,6 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		}
 	}
 
-	// Find agama base and variants in kelas
-	const agamaBase =
-		kelasMapels.find((m) => normalizeText(m.nama) === normalizeText(AGAMA_BASE_SUBJECT)) ?? null;
 	const pksBase =
 		kelasMapels.find((m) => normalizeText(m.nama) === normalizeText(PKS_BASE_SUBJECT)) ?? null;
 
@@ -408,16 +385,14 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 				targetMapelId = maybeNumeric;
 			} else {
 				// treat as agama/pks-base selection: resolve by student's agama
-				const agamaVariantName = resolveAgamaVariantName(muridRecord.agama);
 				const pksVariantName = resolvePksVariantName(muridRecord.agama);
 
-				if (mapelIdRaw === 'agama' && agamaVariantName) {
-					const variantRecord = kelasMapels.find(
-						(rec) => normalizeText(rec.nama) === normalizeText(agamaVariantName)
-					);
-					if (variantRecord) targetMapelId = variantRecord.id;
+				if (mapelIdRaw === 'agama') {
+					targetMapelId = kelasMapels.find((record) =>
+						matchesPapbVariant(record.nama, muridRecord.agama) &&
+						(!allowedMapelIds || allowedMapelIds.has(record.id))
+					)?.id ?? null;
 				}
-				if (mapelIdRaw === 'agama' && !targetMapelId && agamaBase) targetMapelId = agamaBase.id;
 
 				if (mapelIdRaw === 'pks' && !targetMapelId && pksVariantName) {
 					const variantRecord = kelasMapels.find(
@@ -436,6 +411,13 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 			if (allowedMapelIds && !allowedMapelIds.has(targetMapelId)) {
 				results.skipped += 1;
 				results.errors.push(`Mata pelajaran di luar penugasan untuk baris ${s.rowIndex}.`);
+				continue;
+			}
+
+			const targetMapel = kelasMapels.find((mapel) => mapel.id === targetMapelId);
+			if (isPapbSubject(targetMapel?.nama) && !matchesPapbVariant(targetMapel?.nama, muridRecord.agama)) {
+				results.skipped += 1;
+				results.errors.push('Varian PAPB tidak sesuai dengan agama murid pada baris ' + s.rowIndex + '.');
 				continue;
 			}
 

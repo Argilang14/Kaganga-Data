@@ -31,12 +31,11 @@ export const GET = (async ({ locals, params }) => {
 	if (stored.kelasId) url.searchParams.set('kelas_id', String(stored.kelasId));
 	if (stored.penempatanId) url.searchParams.set('penempatan_id', String(stored.penempatanId));
 	if (stored.tpMode === 'full-desc') url.searchParams.set('full_tp', 'desc');
-	if (stored.kritCukup != null) url.searchParams.set('krit_cukup', String(stored.kritCukup));
-	if (stored.kritBaik != null) url.searchParams.set('krit_baik', String(stored.kritBaik));
 	if (stored.template) url.searchParams.set('template', stored.template);
 	if (typeof stored.bgLogo === 'boolean') url.searchParams.set('bg_logo', stored.bgLogo ? '1' : '0');
 	if (stored.raporPeriode) url.searchParams.set('rapor_periode', stored.raporPeriode);
 	if (stored.parentSignature) url.searchParams.set('ttd_wali', stored.parentSignature);
+	if (stored.hidePresentRow) url.searchParams.set('hide_present_row', '1');
 	if (stored.orientation) url.searchParams.set('orientation', stored.orientation);
 	if (stored.layoutMode) url.searchParams.set('layout_mode', stored.layoutMode);
 	if (stored.includeSchoolMarks) url.searchParams.set('school_marks', '1');

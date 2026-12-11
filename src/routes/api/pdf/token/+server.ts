@@ -93,7 +93,6 @@ export const POST = (async ({ locals, request }) => {
 		kelasId,
 		penempatanId,
 		tpMode,
-		kriteria,
 		template,
 		bgLogo,
 		raporPeriode,
@@ -120,6 +119,7 @@ export const POST = (async ({ locals, request }) => {
 	const kartuLayout =
 		body.kartuLayout === 'photo-qr' || body.kartuLayout === 'qr-only' ? body.kartuLayout : 'duplex';
 	const variant = resolveSchoolPdfVariant(docType, locals);
+	const hidePresentRow = docType === 'rapor' && body.hidePresentRow === true;
 
 	if (!canPrintDocument(locals.user, docType)) {
 		throw error(403, 'Jenis dokumen tidak diizinkan untuk akun ini.');
@@ -130,14 +130,11 @@ export const POST = (async ({ locals, request }) => {
 	if (kelasId) url.searchParams.set('kelas_id', String(kelasId));
 	if (penempatanId) url.searchParams.set('penempatan_id', String(penempatanId));
 	if (tpMode === 'full-desc') url.searchParams.set('full_tp', 'desc');
-	if (kriteria) {
-		url.searchParams.set('krit_cukup', String(kriteria.kritCukup));
-		url.searchParams.set('krit_baik', String(kriteria.kritBaik));
-	}
 	if (template) url.searchParams.set('template', template);
 	if (typeof bgLogo === 'boolean') url.searchParams.set('bg_logo', bgLogo ? '1' : '0');
 	if (raporPeriode) url.searchParams.set('rapor_periode', raporPeriode);
 	if (parentSignature) url.searchParams.set('ttd_wali', parentSignature);
+	if (hidePresentRow) url.searchParams.set('hide_present_row', '1');
 	if (orientation) url.searchParams.set('orientation', orientation);
 	if (docType === 'jadwal-pelajaran') url.searchParams.set('layout_mode', layoutMode);
 	if (['jadwal-pelajaran', 'rapor', 'piagam'].includes(docType) && body.includeSchoolMarks === true)
@@ -162,13 +159,12 @@ export const POST = (async ({ locals, request }) => {
 		kelasId,
 		penempatanId,
 		tpMode,
-		kritCukup: kriteria?.kritCukup,
-		kritBaik: kriteria?.kritBaik,
 		template,
 		variant,
 		bgLogo,
 		raporPeriode,
 		parentSignature,
+		hidePresentRow,
 		orientation,
 		layoutMode: docType === 'jadwal-pelajaran' ? layoutMode : undefined,
 		includeSchoolMarks:

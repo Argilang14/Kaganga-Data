@@ -19,7 +19,6 @@ type BulkRequest = {
 	penempatanIds?: Record<string, number>;
 	semesterId?: number;
 	tpMode?: string;
-	criteria?: { kritCukup: number; kritBaik: number };
 	template?: '1' | '2';
 	pdfVariant?: PdfVariant;
 	docLabel?: string;
@@ -28,6 +27,7 @@ type BulkRequest = {
 	includeSchoolMarks?: boolean;
 	raporPeriode?: string;
 	parentSignature?: string;
+	hidePresentRow?: boolean;
 	kartuLayout?: 'duplex' | 'photo-qr' | 'qr-only';
 };
 
@@ -57,14 +57,12 @@ async function fetchStudentData(
 		if (body.semesterId) url.searchParams.set('semester_id', String(body.semesterId));
 	}
 	if (body.tpMode === 'full-desc') url.searchParams.set('full_tp', 'desc');
-	if (body.criteria) {
-		url.searchParams.set('krit_cukup', String(body.criteria.kritCukup));
-		url.searchParams.set('krit_baik', String(body.criteria.kritBaik));
-	}
 	if (typeof body.bgLogo === 'boolean') url.searchParams.set('bg_logo', body.bgLogo ? '1' : '0');
 	if (['rapor', 'piagam'].includes(body.docType) && body.includeSchoolMarks === true)
 		url.searchParams.set('school_marks', '1');
 	if (body.raporPeriode) url.searchParams.set('rapor_periode', body.raporPeriode);
+	if (body.docType === 'rapor' && body.hidePresentRow === true)
+		url.searchParams.set('hide_present_row', '1');
 	if (
 		body.parentSignature === 'ayah' ||
 		body.parentSignature === 'ibu' ||

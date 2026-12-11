@@ -85,7 +85,7 @@ export async function loadMuridPurgePlan(
 	const blockers: string[] = [];
 	const currentStudent = members.find((member) => member.id === row.lastMuridId);
 	let hasPlacement = currentStudent?.kelasId != null;
-	if (passive && row.status === 'aktif' && !row.placementStatus && hasPlacement)
+	if (passive && row.status === 'aktif' && !row.placementStatus && !row.waitingDormPlacement && hasPlacement)
 		blockers.push('Jadikan murid pasif terlebih dahulu sebelum menghapus data.');
 	const dependencies: { table: string; count: number; effect: 'hapus' | 'dipertahankan' }[] = [];
 	const digest = createHash('sha256').update(

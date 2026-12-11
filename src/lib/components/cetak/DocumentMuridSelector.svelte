@@ -49,9 +49,7 @@
 		isKeasramaanSelected = false,
 		isBiodataSelected = false,
 		onBgRefresh = () => {},
-		onSetKriteria = () => {},
-		kritCukup = 85,
-		kritBaik = 95,
+		onCriteriaSaved,
 		tpMode = 'compact',
 		onToggleFullTP = () => {},
 		kelasId = null,
@@ -78,9 +76,7 @@
 		isKeasramaanSelected?: boolean;
 		isBiodataSelected?: boolean;
 		onBgRefresh?: () => void;
-		onSetKriteria?: (cukup: number, baik: number) => void;
-		kritCukup?: number;
-		kritBaik?: number;
+		onCriteriaSaved?: () => void;
 		tpMode?: 'compact' | 'full-desc';
 		onToggleFullTP?: (value: 'compact' | 'full-desc') => void;
 		kelasId?: string | number | null;
@@ -284,9 +280,7 @@
 		{isRaporSelected}
 		{tpMode}
 		{onToggleFullTP}
-		{onSetKriteria}
-		{kritCukup}
-		{kritBaik}
+		{onCriteriaSaved}
 		{kelasId}
 		{isBiodataSelected}
 		{isKeasramaanSelected}

@@ -19,7 +19,7 @@ export function isHomeroomTeacher(user: HomeroomUser) {
 }
 
 export function isTeachingClassPage(path: string) {
-	return /^\/(intrakurikuler|asesmen-formatif|asesmen-sumatif|kokurikuler|asesmen-kokurikuler)(\/|$)/.test(path);
+	return /^\/(intrakurikuler|asesmen-formatif|asesmen-sumatif|kelengkapan-rapor|kokurikuler|asesmen-kokurikuler)(\/|$)/.test(path);
 }
 
 export function isHomeroomPage(path: string) {

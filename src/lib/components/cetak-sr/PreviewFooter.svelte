@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { Snippet } from 'svelte';
 	import Icon from '$lib/components/icon.svelte';
 	import { showModal } from '$lib/components/global-modal.svelte';
 	import RaporCriteriaButton from '$lib/components/cetak/RaporCriteriaButton.svelte';
@@ -16,6 +17,7 @@
 		isRaporSelected = false,
 		tpMode = 'compact',
 		onToggleFullTP = () => {},
+		presentRowToggle,
 		kelasId = null,
 		isBiodataSelected = false,
 		isKeasramaanSelected = false,
@@ -36,6 +38,7 @@
 		isRaporSelected: boolean;
 		tpMode: 'compact' | 'full-desc';
 		onToggleFullTP: (value: 'compact' | 'full-desc') => void;
+		presentRowToggle?: Snippet;
 		onCriteriaSaved?: () => void;
 		kelasId: string | number | null;
 		isBiodataSelected?: boolean;
@@ -153,7 +156,7 @@
 			Umum › Murid.
 		</p>
 	{/if}
-	<div class="flex flex-col gap-2 sm:flex-row sm:justify-end">
+	<div class="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:justify-end">
 		{#if isPiagamSelected}
 			<button
 				class="btn btn-sm btn-error btn-soft shadow-none"
@@ -170,16 +173,19 @@
 		{/if}
 
 		{#if isRaporSelected}
-			<button
-				class="btn btn-sm btn-soft shadow-none"
-				type="button"
-				title="Download Berita Acara"
-				disabled={!kelasId || isDownloadingBA}
-				onclick={handleDownloadBA}
-			>
-				<Icon name="download" />
-				BA
-			</button>
+			<div class="flex shrink-0 items-center gap-2">
+				<button
+					class="btn btn-sm btn-soft shadow-none"
+					type="button"
+					title="Download Berita Acara"
+					disabled={!kelasId || isDownloadingBA}
+					onclick={handleDownloadBA}
+				>
+					<Icon name="download" />
+					BA
+				</button>
+				{@render presentRowToggle?.()}
+			</div>
 			<RaporCriteriaButton {kelasId} onSaved={onCriteriaSaved} />
 		{/if}
 

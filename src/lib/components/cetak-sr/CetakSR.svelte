@@ -1867,24 +1867,6 @@
 				Tanda tangan digital kepsek
 			</label>
 		{/if}
-		{#if isSRVariant && selectedDocument === 'rapor'}
-			<button
-				type="button"
-				class="btn btn-sm btn-soft mb-2 shadow-none"
-				disabled={downloadLoading}
-				onclick={() => {
-					hidePresentRow = !hidePresentRow;
-					if (pdfViewerUrl) {
-						URL.revokeObjectURL(pdfViewerUrl);
-						pdfViewerUrl = '';
-						pdfViewerTitle = '';
-						if (selectedMurid) void loadPdf(selectedMurid);
-					}
-				}}
-			>
-				{hidePresentRow ? 'Tampilkan baris Hadir' : 'Sembunyikan baris Hadir'}
-			</button>
-		{/if}
 		<PreviewFooter
 			{hasMurid}
 			{muridCount}
@@ -1921,7 +1903,28 @@
 				fullTP = value;
 			}}
 			onBgRefresh={handleBgRefresh}
-		/>
+		>
+			{#snippet presentRowToggle()}
+				{#if isSRVariant}
+					<button
+						type="button"
+						class="btn btn-sm btn-soft shadow-none"
+						disabled={downloadLoading}
+						onclick={() => {
+							hidePresentRow = !hidePresentRow;
+							if (pdfViewerUrl) {
+								URL.revokeObjectURL(pdfViewerUrl);
+								pdfViewerUrl = '';
+								pdfViewerTitle = '';
+								if (selectedMurid) void loadPdf(selectedMurid);
+							}
+						}}
+					>
+						{hidePresentRow ? 'Tampilkan Hadir' : 'Sembunyikan Hadir'}
+					</button>
+				{/if}
+			{/snippet}
+		</PreviewFooter>
 	</div>
 
 	{#if pdfViewerUrl}

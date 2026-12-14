@@ -31,6 +31,7 @@
 	const isFluidWorkspace = $derived(
 		page.url.pathname === '/' ||
 			page.url.pathname === '/nilai-akhir' ||
+			page.url.pathname === '/kelengkapan-rapor' ||
 			/^\/asrama(?:\/|$)/.test(page.url.pathname) ||
 			/^\/murid(?:\/(?:semua|pasif|asrama))?\/?$/.test(page.url.pathname) ||
 			/^\/pengasuhan\/(ringkasan|piket|kejadian|perkembangan|sakit)\/?$/.test(page.url.pathname)

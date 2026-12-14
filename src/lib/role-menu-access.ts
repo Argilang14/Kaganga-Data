@@ -1,6 +1,6 @@
 import { permissionAppliesToUser } from '../routes/pengguna/permissions.ts';
 import { roleGrants } from './role-policy.ts';
-import { isFullAccess } from './user-role.ts';
+import { hasRole, isFullAccess, schoolWideAcademic } from './user-role.ts';
 import { isHomeroomAcademicMenu, isHomeroomTeacher } from './homeroom-access.ts';
 import { classMonitoringCapabilities } from './class-monitoring.ts';
 import { canUsePengasuhan } from './pengasuhan.ts';
@@ -210,6 +210,8 @@ const rules: [string, string[]][] = [
 
 export function canAccessMenu(user: MenuAccessUser, pathname: string) {
 	if (!user) return false;
+	if (/^\/kelengkapan-rapor\/?$/.test(pathname))
+		return schoolWideAcademic(user) || isHomeroomTeacher(user) || hasRole(user, 'user');
 	if (
 		/^\/(?:api\/)?(?:keasramaan|asesmen-keasramaan|catatan-wali-asrama|rekap-nilai-asrama)(?:\/|$)/.test(
 			pathname

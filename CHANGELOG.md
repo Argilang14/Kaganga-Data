@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.3.9 - 2026-12-14
+
+- Menambahkan Kelengkapan Rapor per kelas untuk memantau LM, TP, Formatif, Nilai Akhir, dan Deskripsi Capaian.
+- Menampilkan progres Kokurikuler dan Ekstrakurikuler jika kegiatan sudah disiapkan untuk kelas terpilih.
+- Memindahkan tombol Tampilkan Hadir dan Sembunyikan Hadir ke sebelah tombol BA pada Cetak Rapor Akademik SR.
+- Lihat [catatan rilis dan panduan pembaruan v2.3.9](docs/releases/v2.3.9.md).
+
 ## 2.3.8 - 2026-12-11
 
 - Membatasi pilihan kelas dan asrama sesuai penugasan serta merapikan tampilan Dashboard dan Rekap Nilai Akademik.

@@ -165,6 +165,7 @@ export const appMenuItems: MenuItem[] = [
 				title: 'Rekap Nilai Akademik',
 				path: '/nilai-akhir'
 			},
+			{ title: 'Kelengkapan Rapor', path: '/kelengkapan-rapor' },
 			{
 				title: 'Rekap Nilai Keasramaan',
 				path: '/rekap-nilai-asrama'

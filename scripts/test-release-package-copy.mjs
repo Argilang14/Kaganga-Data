@@ -197,9 +197,17 @@ for (const [index, scenario] of ['fresh', 'upgrade'].entries()) {
 			for (const route of [
 				'/',
 				'/pegawai',
-				...(['2.3.1', '2.3.2', '2.3.3', '2.3.4', '2.3.5', '2.3.6', '2.3.7', '2.3.8'].includes(
-					version
-				)
+				...([
+					'2.3.1',
+					'2.3.2',
+					'2.3.3',
+					'2.3.4',
+					'2.3.5',
+					'2.3.6',
+					'2.3.7',
+					'2.3.8',
+					'2.3.9'
+				].includes(version)
 					? [
 							'/asrama/gedung',
 							'/asrama/kamar',
@@ -211,7 +219,9 @@ for (const [index, scenario] of ['fresh', 'upgrade'].entries()) {
 							'/murid/arsip/rapor?jenis=martikulasi&periode=ras'
 						]
 					: []),
-				...(['2.3.2', '2.3.3', '2.3.4', '2.3.5', '2.3.6', '2.3.7', '2.3.8'].includes(version)
+				...(['2.3.2', '2.3.3', '2.3.4', '2.3.5', '2.3.6', '2.3.7', '2.3.8', '2.3.9'].includes(
+					version
+				)
 					? [
 							'/murid/semua',
 							'/murid/pasif',
@@ -230,14 +240,14 @@ for (const [index, scenario] of ['fresh', 'upgrade'].entries()) {
 				'/ujian',
 				'/cetak?dokumen=kartu-ujian',
 				'/cetak?dokumen=kartu-ujian-meja',
-				...(['2.3.4', '2.3.5', '2.3.6', '2.3.7', '2.3.8'].includes(version)
+				...(['2.3.4', '2.3.5', '2.3.6', '2.3.7', '2.3.8', '2.3.9'].includes(version)
 					? ['/cetak?dokumen=daftar-wali-asuh', '/api/pdf/daftar-wali-asuh']
 					: []),
 				'/asesmen-martikulasi',
-				...(['2.3.6', '2.3.7', '2.3.8'].includes(version)
+				...(['2.3.6', '2.3.7', '2.3.8', '2.3.9'].includes(version)
 					? ['/intrakurikuler', '/asesmen-formatif', '/asesmen-sumatif', '/nilai-akhir']
 					: []),
-				...(['2.3.7', '2.3.8'].includes(version)
+				...(['2.3.7', '2.3.8', '2.3.9'].includes(version)
 					? [
 							'/absen',
 							'/kokurikuler',
@@ -246,6 +256,7 @@ for (const [index, scenario] of ['fresh', 'upgrade'].entries()) {
 							'/nilai-ekstrakurikuler'
 						]
 					: []),
+				...(version === '2.3.9' ? ['/kelengkapan-rapor'] : []),
 				'/jurnal-mengajar',
 				'/berkas',
 				'/persetujuan',
@@ -261,7 +272,7 @@ for (const [index, scenario] of ['fresh', 'upgrade'].entries()) {
 				const response = await fetch(base + route, { headers, redirect: 'manual' });
 				assert.equal(response.status, 200, `Paket upgrade ${route}`);
 			}
-			if (['2.3.6', '2.3.7', '2.3.8'].includes(version)) {
+			if (['2.3.6', '2.3.7', '2.3.8', '2.3.9'].includes(version)) {
 				const activeClass = (
 					await client.execute(
 						`SELECT k.id,k.sekolah_id FROM kelas k
@@ -284,7 +295,7 @@ for (const [index, scenario] of ['fresh', 'upgrade'].entries()) {
 					new Set(['jadwal_mata_pelajaran', 'mata_pelajaran'])
 				);
 			}
-			if (['2.3.3', '2.3.4', '2.3.5', '2.3.6', '2.3.7', '2.3.8'].includes(version)) {
+			if (['2.3.3', '2.3.4', '2.3.5', '2.3.6', '2.3.7', '2.3.8', '2.3.9'].includes(version)) {
 				for (const [table, column] of [
 					['qr_murid', 'token_value'],
 					['asrama', 'deleted_at'],
@@ -304,7 +315,7 @@ for (const [index, scenario] of ['fresh', 'upgrade'].entries()) {
 				assert.equal(header.split(';').length, 67, 'Template harus memuat 67 kolom');
 				assert.match(header, /Kode QR Murid/);
 			}
-			if (['2.3.4', '2.3.5', '2.3.6', '2.3.7', '2.3.8'].includes(version)) {
+			if (['2.3.4', '2.3.5', '2.3.6', '2.3.7', '2.3.8', '2.3.9'].includes(version)) {
 				const columns = (await client.execute('PRAGMA table_info(asrama)')).rows;
 				assert.ok(
 					columns.some((column) => column.name === 'semester_id'),
@@ -326,7 +337,7 @@ for (const [index, scenario] of ['fresh', 'upgrade'].entries()) {
 				for (const group of ['classes', 'dorms', 'caregivers'])
 					assert.ok(Array.isArray(context[group]));
 			}
-			if (version === '2.3.8') {
+			if (['2.3.8', '2.3.9'].includes(version)) {
 				const columns = (await client.execute('PRAGMA table_info(murid_lifecycle)')).rows;
 				const waitingDorm = columns.find((column) => column.name === 'waiting_dorm_placement');
 				assert.equal(waitingDorm?.dflt_value, '0', 'Migrasi penempatan asrama');
